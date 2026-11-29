@@ -103,6 +103,24 @@ Khoản nợ và tài khoản **không bắt buộc cùng tiền tệ**. Trong f
 
 Công nợ tính riêng theo **từng người × từng tiền tệ**, nên một người vừa nợ USD vừa nợ VND không còn bị nhập chung cột.
 
+### Tài khoản người khác giữ hộ (khách đổi tiền chuyển rúp vào Sber của anh Nam)
+
+Tài khoản ngân hàng của người khác mà tiền của mình đôi khi chuyển vào. Lưu như mọi tài khoản, thêm trường `holderId` = người giữ (trong Vay nợ). Quy tắc duy nhất:
+
+- Tiền **vào** tài khoản này (khoản thu, chuyển từ thẻ mình sang) = người đó giữ thêm tiền của mình → **nợ mình thêm**.
+- Tiền **ra** (khoản chi, chuyển lại cho mình, chia tiền cho người khác…) = bớt nợ; ra nhiều hơn số đang giữ thì thành mình nợ họ.
+- Số dư của tài khoản này **không** cộng vào tiền của mình ở Tổng quan / màn Tài khoản mà nằm trong công nợ của người giữ (không tính hai lần). Khoản thu / chi vẫn tính vào thu chi trong kỳ như mọi khoản khác.
+
+| Chỗ | Cách làm |
+|---|---|
+| Thêm | Nút + bên cạnh ô Tài khoản (Nhập nhanh, khoản Thu / Chi / Chuyển) → **Người khác giữ hộ** → chọn người hoặc **Người mới**; hoặc màn Tài khoản → Thêm; hoặc chi tiết một người trong Vay nợ → “Tài khoản … giữ hộ” → Thêm |
+| Chọn | Ô Tài khoản của khoản Thu / Chi / Chuyển và Nhập nhanh (xếp sau tài khoản của mình, ghi “— tên người giữ hộ”). Vay nợ, Điều chỉnh, thẻ nhận học bổng, thẻ nhận lãi đổi tiền: không có. Không bao giờ được tự chọn sẵn (phải chọn tay) |
+| Xem | Vay nợ: số dư người đó đã gồm tiền giữ hộ, lịch sử có dòng “Nhận hộ / Chuyển hộ”; “Gửi bảng nợ” có dòng “Bạn nhận hộ / Bạn chuyển hộ” kèm tên tài khoản. Màn Tài khoản: mục riêng “Người khác giữ hộ”, không cộng vào tổng |
+| Xóa người | Xóa luôn tài khoản người đó giữ hộ và các giao dịch đi qua tài khoản đó |
+
+- Không có số dư đầu kỳ (số đầu kỳ ghi bằng Cộng nợ trong Vay nợ). Đã có giao dịch thì không đổi được người giữ / chủ tài khoản.
+- Logic ở `calc.js` (`debtRows` — nguồn duy nhất cho số dư nợ, lịch sử, bảng gửi đi; `heldMap`, `isHeld`), `statement.js` (`ROW_SIGN` gồm `held_in` / `held_out`, khớp `SIGN` trong `web/public/share.html`), `partydel.js`; kiểm thử trong `tests/held.test.js` và kịch bản “Tài khoản người khác giữ hộ” trong `tests/ui/smoke.py`.
+
 ## 5. Công thức đổi tiền (chuyển nguyên bản từ `sang` và `về`)
 
 Mọi tỷ giá lưu theo đơn vị tự nhiên (ví dụ 26.000 VND/USDT, không phải 26,0).

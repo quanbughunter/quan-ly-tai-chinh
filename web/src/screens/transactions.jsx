@@ -57,7 +57,7 @@ export default function Transactions({ params = {} }) {
 
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         <div className="col-span-2 lg:col-span-1"><FilterSearch value={F.q} onChange={(q) => set({ q })} /></div>
-        <Select aria-label="Tài khoản" options={[{ value: '', label: 'Mọi tài khoản' }, ...accountOptions({ includeArchived: true })]} value={F.accountId} onChange={(v) => set({ accountId: v })} />
+        <Select aria-label="Tài khoản" options={[{ value: '', label: 'Mọi tài khoản' }, ...accountOptions({ includeArchived: true, held: true })]} value={F.accountId} onChange={(v) => set({ accountId: v })} />
         <Select aria-label="Danh mục" options={categoryOptions(null, 'Mọi danh mục')} value={F.categoryId} onChange={(v) => set({ categoryId: v })} />
         <div className="col-span-2 lg:col-span-1"><Select aria-label="Loại giao dịch" options={kindOptions} value={F.kind} onChange={(v) => set({ kind: v })} /></div>
       </div>

@@ -106,7 +106,7 @@ export function ShareDebt({ item: it, patchDebt, onApplyAll }) {
   const plan = planOf(it);
   const active = d.mode !== 'none';
   const people = active ? sharePartyList() : [];
-  const debts = active ? debtBalances(store.all('txs')) : null;
+  const debts = active ? debtBalances(store.all('txs'), store.all('accounts')) : null;
   const manualCount = Object.keys(d.manual).length;
 
   const setMode = (v) => patchDebt({

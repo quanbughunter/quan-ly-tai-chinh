@@ -25,8 +25,8 @@ export function scholarshipAmount(params = {}) {
   return v > 0 ? v : DEFAULT_SCHOLARSHIP_AMOUNT;
 }
 
-/** Một tài khoản có nhận được học bổng không: ₽, còn dùng, không phải sổ tiết kiệm. */
-export const isReceivingAccount = (a) => !!a && !a.archived && a.currency === SCHOLARSHIP_CURRENCY && a.kind !== 'savings';
+/** Một tài khoản có nhận được học bổng không: ₽, còn dùng, không phải sổ tiết kiệm, không phải tài khoản người khác giữ hộ. */
+export const isReceivingAccount = (a) => !!a && !a.archived && !a.holderId && a.currency === SCHOLARSHIP_CURRENCY && a.kind !== 'savings';
 
 /** Thẻ có thể nhận học bổng: tài khoản ₽ còn dùng, trừ sổ tiết kiệm. */
 export const receivingAccounts = (accounts) => (accounts || []).filter(isReceivingAccount);

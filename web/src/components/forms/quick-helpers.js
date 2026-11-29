@@ -17,7 +17,7 @@ export const catByName = (name, type) => store.all('categories').find((c) => c.t
 
 /** Những người có thể chọn: đúng như màn hình Vay nợ (người quen / người nhà, hoặc đang có nợ). */
 export function sharePartyList() {
-  const debts = debtBalances(store.all('txs'));
+  const debts = debtBalances(store.all('txs'), store.all('accounts'));
   return store.all('parties')
     .filter((p) => (p.role || 'person') === 'person' || p.role === 'family' || debts.has(p.id))
     .sort((a, b) => a.name.localeCompare(b.name, 'vi'));

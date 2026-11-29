@@ -4,12 +4,14 @@
 // Trang xem là web/public/share.html (tệp độc lập, tự giải mã theo đúng định dạng dưới đây — sửa ở đây thì sửa cả bên đó).
 // Toàn hàm thuần (không đụng DOM/store) để kiểm thử được.
 
-import { DEBT_SIGN } from './calc.js';
+import { DEBT_SIGN, HELD_SIGN, debtRows } from './calc.js';
 import { roundTo } from './money.js';
 
 export const STATEMENT_VERSION = 1;
 export const MAX_ROWS = 2000;
 export const DEFAULT_SHARE_BASE = 'https://quanbughunter.github.io/quan-ly-tai-chinh/';
+/** Dấu từng loại dòng trong bảng: 4 loại vay nợ + tiền vào / ra tài khoản người đó giữ hộ (held_in / held_out). */
+export const ROW_SIGN = { ...DEBT_SIGN, ...HELD_SIGN };
 
 const CUR_ORDER = ['VND', 'RUB', 'USD', 'USDT'];
 const cut = (s, n) => String(s == null ? '' : s).trim().slice(0, n);
@@ -18,6 +20,7 @@ const cut = (s, n) => String(s == null ? '' : s).trim().slice(0, n);
  * Dựng dữ liệu bảng. Dấu: số dư dương = người này nợ mình (giống màn hình Vay nợ).
  * @param {object} o
  * @param {Array} o.txs        toàn bộ giao dịch
+ * @param {Array} [o.accounts] toàn bộ tài khoản (để tính cả tiền người này giữ hộ)
  * @param {string} o.partyId
  * @param {string} [o.owner]   tên người gửi (hiện ở đầu bảng)
  * @param {string} [o.party]   tên người nhận
@@ -26,17 +29,21 @@ const cut = (s, n) => String(s == null ? '' : s).trim().slice(0, n);
  * @param {string} [o.asOf]    YYYY-MM-DD: ngày lập bảng
  * @returns {{v:number,o:string,p:string,d:string,f?:string,n?:string,c:Array<{k:string,o:number,r:Array<[string,string,number,string]>}>}}
  */
-export function buildStatement({ txs, partyId, owner = '', party = '', note = '', from = '', asOf = '' }) {
-  const list = (txs || [])
-    .filter((t) => t.partyId === partyId && DEBT_SIGN[t.kind])
-    .sort((a, b) => (a.date === b.date ? (a.ts || 0) - (b.ts || 0) : a.date < b.date ? -1 : 1));
+export function buildStatement({ txs, accounts = [], partyId, owner = '', party = '', note = '', from = '', asOf = '' }) {
+  const accName = new Map((accounts || []).map((a) => [a.id, a.name]));
+  const list = debtRows(txs, accounts)
+    .filter((r) => r.partyId === partyId)
+    .sort((a, b) => (a.t.date === b.t.date ? (a.t.ts || 0) - (b.t.ts || 0) : a.t.date < b.t.date ? -1 : 1));
   const blocks = new Map();
-  for (const t of list) {
-    const cur = t.currency || 'VND';
+  for (const { t, currency: cur, amount, kind, accountId } of list) {
     if (!blocks.has(cur)) blocks.set(cur, { k: cur, o: 0, r: [] });
     const b = blocks.get(cur);
-    if (from && t.date < from) b.o = roundTo(b.o + DEBT_SIGN[t.kind] * t.amount, 6);
-    else b.r.push([t.date, t.kind, roundTo(t.amount, 6), cut(t.note, 120)]);
+    if (from && t.date < from) b.o = roundTo(b.o + amount, 6);
+    else {
+      // Dòng tiền vào / ra tài khoản người đó giữ hộ: ghi kèm tên tài khoản để người xem biết là tài khoản nào.
+      const memo = accountId ? [accName.get(accountId), t.note].filter(Boolean).join(' — ') : t.note;
+      b.r.push([t.date, kind, roundTo(Math.abs(amount), 6), cut(memo, 120)]);
+    }
   }
   const c = [...blocks.values()]
     .filter((b) => b.r.length || Math.abs(b.o) > 1e-9)
@@ -55,7 +62,7 @@ export function buildStatement({ txs, partyId, owner = '', party = '', note = ''
 export function summarize(st) {
   return st.c.map((b) => {
     let up = 0; let down = 0;
-    for (const [, kind, amount] of b.r) { if (DEBT_SIGN[kind] > 0) up += amount; else down += amount; }
+    for (const [, kind, amount] of b.r) { if (ROW_SIGN[kind] > 0) up += amount; else down += amount; }
     up = roundTo(up, 6); down = roundTo(down, 6);
     return { cur: b.k, open: b.o, up, down, balance: roundTo(b.o + up - down, 6), count: b.r.length };
   });
@@ -106,7 +113,7 @@ export function normalizeStatement(raw) {
     if (!Number.isFinite(open) || Math.abs(open) > 1e15) bad();
     const r = [];
     for (const x of b.r) {
-      if (!Array.isArray(x) || !DATE_RE.test(x[0]) || !DEBT_SIGN[x[1]]) bad();
+      if (!Array.isArray(x) || !DATE_RE.test(x[0]) || !ROW_SIGN[x[1]]) bad();
       const amount = Number(x[2]);
       if (!Number.isFinite(amount) || amount < 0 || amount > 1e15) bad();
       r.push([x[0], x[1], amount, cut(x[3], 120)]);

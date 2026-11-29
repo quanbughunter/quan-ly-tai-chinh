@@ -4,6 +4,7 @@ import { TX_KINDS } from '@logic/model.js';
 import { fmtDate } from '@logic/dates.js';
 import { accAmount } from '@logic/calc.js';
 import { money } from '@/lib/format.js';
+import { accLabel } from '@/lib/options.js';
 import { cn } from '@/lib/cn.js';
 import { Row } from './row.jsx';
 
@@ -46,7 +47,7 @@ export function TxRow({ tx: t, onClick, showDate = false }) {
   const p = t.partyId && store.byId('parties', t.partyId);
   const sub = [
     showDate ? fmtDate(t.date) : null,
-    t.kind === 'transfer' ? `${a ? a.name : '?'} → ${to ? to.name : '?'}` : a ? a.name : null,
+    t.kind === 'transfer' ? `${a ? accLabel(a) : '?'} → ${to ? accLabel(to) : '?'}` : a ? accLabel(a) : null,
     c && t.note ? c.name : null,
     p && (t.note || c) ? p.name : null,
   ].filter(Boolean).join(' · ');

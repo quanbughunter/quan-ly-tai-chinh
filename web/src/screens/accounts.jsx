@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeftRight, Banknote, Coins, CreditCard, Landmark, Pencil, PiggyBank, Plus, Scale, Smartphone, Wallet } from 'lucide-react';
+import { ArrowLeftRight, Banknote, Coins, CreditCard, HandCoins, Landmark, Pencil, PiggyBank, Plus, Scale, Smartphone, Wallet } from 'lucide-react';
 import { store, useStore } from '@/lib/store-hooks.js';
 import { money } from '@/lib/format.js';
 import { cn } from '@/lib/cn.js';
@@ -7,6 +7,7 @@ import { accountBalances } from '@logic/calc.js';
 import { ACCOUNT_KINDS } from '@logic/model.js';
 import { CURRENCIES } from '@logic/money.js';
 import { openAccountForm, openReconcile, openTxForm } from '@/forms/index.js';
+import { holderName } from '@/lib/options.js';
 import { PageHeader } from '@/components/page-header.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Badge } from '@/components/ui/badge.jsx';
@@ -21,25 +22,30 @@ const KIND_ICON = { cash: Banknote, bank: Landmark, card: CreditCard, ewallet: S
 let showArchived = false; // giữ nguyên khi chuyển màn hình rồi quay lại
 
 function AccountRow({ account: a, balance, n }) {
-  const Icon = KIND_ICON[a.kind] || Wallet;
+  const held = !!a.holderId;
+  const Icon = held ? HandCoins : KIND_ICON[a.kind] || Wallet;
   return (
     <div className={cn('px-4 py-3 sm:px-5', a.archived && 'opacity-60')} data-account={a.id}>
       <div className="flex items-center gap-3">
         <a href={`#/tx?account=${a.id}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30">
-          <IconBubble tone={a.archived ? 'muted' : 'primary'}><Icon strokeWidth={2} /></IconBubble>
+          <IconBubble tone={a.archived ? 'muted' : held ? 'warning' : 'primary'}><Icon strokeWidth={2} /></IconBubble>
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[15px] font-semibold leading-snug">
               <span className="truncate">{a.name}</span>
               {a.networth === false ? <Badge variant="muted">không tính tài sản</Badge> : null}
               {a.archived ? <Badge variant="muted">đã ẩn</Badge> : null}
             </span>
-            <span className="truncate text-[13px] text-muted-foreground">{`${ACCOUNT_KINDS[a.kind] || a.kind} · ${n} giao dịch`}</span>
+            <span className="truncate text-[13px] text-muted-foreground">{held ? `${holderName(a)} giữ hộ · ${a.currency} · ${n} giao dịch` : `${ACCOUNT_KINDS[a.kind] || a.kind} · ${n} giao dịch`}</span>
           </span>
         </a>
         <span className={cn('tnum shrink-0 text-base font-extrabold', balance < 0 && 'text-expense')}>{money(balance, a.currency)}</span>
       </div>
       <div className="mt-1.5 flex justify-end gap-1">
-        <Button size="sm" variant="ghost" title="Nhập số dư thực tế" onClick={() => openReconcile(a)}><Scale className="size-3.5" />Khớp số dư</Button>
+        {held ? (
+          <Button size="sm" variant="ghost" asChild><a href={`#/debts/${a.holderId}`}><HandCoins className="size-3.5" />Xem nợ</a></Button>
+        ) : (
+          <Button size="sm" variant="ghost" title="Nhập số dư thực tế" onClick={() => openReconcile(a)}><Scale className="size-3.5" />Khớp số dư</Button>
+        )}
         <Button size="sm" variant="ghost" onClick={() => openAccountForm(a)}><Pencil className="size-3.5" />Sửa</Button>
       </div>
     </div>
@@ -67,7 +73,7 @@ export default function Accounts() {
       actions={(
         <>
           <Button variant="outline" onClick={() => openTxForm({ group: 'transfer' })}><ArrowLeftRight className="size-4" />Chuyển / đổi</Button>
-          <Button onClick={() => openAccountForm()}><Plus className="size-4" />Thêm</Button>
+          <Button onClick={() => openAccountForm(null, { allowHeld: true })}><Plus className="size-4" />Thêm</Button>
         </>
       )}
     />
@@ -84,7 +90,10 @@ export default function Accounts() {
     );
   }
 
-  const visible = accounts.filter((a) => showArchived || !a.archived);
+  const visible = accounts.filter((a) => (showArchived || !a.archived) && !a.holderId);
+  // Tài khoản người khác giữ hộ: để riêng, không cộng vào tổng (số dư đã nằm trong Vay nợ của người giữ).
+  const heldList = accounts.filter((a) => a.holderId && (showArchived || !a.archived))
+    .sort((a, b) => holderName(a).localeCompare(holderName(b), 'vi') || a.name.localeCompare(b.name, 'vi'));
   const order = [...CURRENCIES, ...new Set(visible.map((a) => a.currency).filter((c) => !CURRENCIES.includes(c)))];
   const sections = order.map((cur) => {
     const list = visible.filter((a) => a.currency === cur).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name, 'vi'));
@@ -103,6 +112,16 @@ export default function Accounts() {
             </Section>
           </Reveal>
         ))}
+        {heldList.length ? (
+          <Reveal enabled={first} index={sections.length}>
+            <Section title="Người khác giữ hộ" right={<span className="text-xs font-medium text-muted-foreground">không tính vào tổng</span>} flush>
+              <div data-testid="held-accounts">
+                <RowList>{heldList.map((a) => <AccountRow key={a.id} account={a} balance={bal.get(a.id) || 0} n={counts.get(a.id) || 0} />)}</RowList>
+              </div>
+              <p className="px-4 pb-3.5 pt-1 text-xs text-muted-foreground sm:px-5">Số dư = tiền của bạn đang nằm ở tài khoản người đó (người đó nợ bạn). Đã tính trong mục Vay nợ.</p>
+            </Section>
+          </Reveal>
+        ) : null}
       </div>
       {accounts.some((a) => a.archived) ? (
         <div className="flex justify-center">

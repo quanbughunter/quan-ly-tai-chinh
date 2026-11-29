@@ -113,7 +113,8 @@ button:hover{border-color:var(--accent);color:var(--accent)}
   'use strict';
   var app = document.getElementById('app');
   var CUR = { VND: { s: '₫', d: 0 }, RUB: { s: '₽', d: 2 }, USD: { s: '$', d: 2 }, USDT: { s: 'USDT', d: 2 } };
-  var SIGN = { lend: 1, repay_in: -1, borrow: -1, repay_out: 1 };
+  // held_in / held_out: tiền vào / ra tài khoản của bạn mà bạn giữ hộ người gửi (khớp ROW_SIGN trong web/js/statement.js)
+  var SIGN = { lend: 1, repay_in: -1, borrow: -1, repay_out: 1, held_in: 1, held_out: -1 };
   var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   var MINUS = '−';
 
@@ -199,6 +200,8 @@ button:hover{border-color:var(--accent);color:var(--accent)}
   }
 
   function label(kind, st) {
+    if (kind === 'held_in') return 'Bạn nhận hộ';
+    if (kind === 'held_out') return 'Bạn chuyển hộ';
     if (kind === 'lend') return 'Cho bạn vay';
     if (kind === 'repay_in') return 'Bạn trả nợ';
     if (kind === 'borrow') return who(st) + ' vay của bạn';

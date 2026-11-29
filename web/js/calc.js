@@ -60,16 +60,53 @@ export function accountBalances(accounts, txs) {
   return bal;
 }
 
-/** Map partyId → { [currency]: số tiền }, dương = họ nợ mình, âm = mình nợ họ. */
-export function debtBalances(txs) {
+// ── Tài khoản người khác giữ hộ ─────────────────────────────────────────────
+// Ví dụ khách chuyển rúp vào Sber của anh Nam: tiền là của mình nhưng nằm ở anh Nam. Tài khoản đó lưu như mọi
+// tài khoản khác, thêm `holderId` = người giữ (trong Vay nợ). Quy tắc duy nhất: tiền VÀO tài khoản này = người đó
+// giữ thêm tiền của mình (nợ mình thêm), tiền RA = bớt nợ (hoặc thành mình nợ họ). Số dư của nó không tính là
+// tiền của mình mà nằm trong công nợ của người giữ.
+
+/** Tài khoản do người khác giữ hộ không? */
+export const isHeld = (a) => !!(a && a.holderId);
+
+/** accountId → { partyId, currency } của các tài khoản người khác giữ hộ. */
+export function heldMap(accounts = []) {
   const m = new Map();
-  for (const t of txs) {
+  for (const a of accounts || []) if (isHeld(a)) m.set(a.id, { partyId: a.holderId, currency: a.currency || 'VND' });
+  return m;
+}
+
+/** Dấu của một dòng công nợ (cho bảng gửi người khác): tiền vào / ra tài khoản người đó giữ hộ. */
+export const HELD_SIGN = { held_in: 1, held_out: -1 };
+
+/**
+ * Các dòng công nợ của mọi giao dịch, đã chuẩn hóa — nguồn duy nhất cho số dư nợ, lịch sử, bảng gửi đi.
+ * Mỗi dòng: { t, partyId, currency, amount (có dấu: dương = người đó nợ mình thêm), kind, accountId? }.
+ *  - Vay nợ (lend / repay_in / borrow / repay_out) có partyId: theo DEBT_SIGN, kind giữ nguyên.
+ *  - Tiền vào / ra tài khoản người khác giữ hộ: kind 'held_in' / 'held_out', tiền tệ của tài khoản.
+ */
+export function debtRows(txs, accounts = []) {
+  const held = heldMap(accounts);
+  const out = [];
+  for (const t of txs || []) {
     const s = DEBT_SIGN[t.kind];
-    if (!s || !t.partyId) continue;
-    const cur = t.currency || 'VND';
-    const o = m.get(t.partyId) || {};
-    o[cur] = (o[cur] || 0) + s * (Number(t.amount) || 0);
-    m.set(t.partyId, o);
+    if (s && t.partyId) out.push({ t, partyId: t.partyId, currency: t.currency || 'VND', amount: s * (Number(t.amount) || 0), kind: t.kind });
+    if (!held.size) continue;
+    for (const [id, d] of accountEffects(t)) {
+      const h = held.get(id);
+      if (h && d) out.push({ t, partyId: h.partyId, currency: h.currency, amount: d, kind: d > 0 ? 'held_in' : 'held_out', accountId: id });
+    }
+  }
+  return out;
+}
+
+/** Map partyId → { [currency]: số tiền }, dương = họ nợ mình, âm = mình nợ họ. Có `accounts` thì tính cả tiền người đó giữ hộ. */
+export function debtBalances(txs, accounts = []) {
+  const m = new Map();
+  for (const r of debtRows(txs, accounts)) {
+    const o = m.get(r.partyId) || {};
+    o[r.currency] = (o[r.currency] || 0) + r.amount;
+    m.set(r.partyId, o);
   }
   for (const o of m.values()) for (const c of Object.keys(o)) o[c] = roundTo(o[c], 6);
   return m;
@@ -91,12 +128,12 @@ function addTo(obj, cur, v) {
 /** Tổng quan tài sản: tiền thật, khoản cho vay, khoản đang nợ — theo từng tiền tệ và quy đổi VND. */
 export function overview({ accounts, txs, rates }) {
   const balances = accountBalances(accounts, txs);
-  const debts = debtBalances(txs);
+  const debts = debtBalances(txs, accounts);
   const cash = {};
   const receivable = {};
   const payable = {};
   for (const a of accounts) {
-    if (a.networth === false) continue;
+    if (a.networth === false || isHeld(a)) continue; // tiền người khác giữ hộ đã nằm trong công nợ
     addTo(cash, a.currency, balances.get(a.id) || 0);
   }
   for (const o of debts.values()) {
@@ -242,11 +279,10 @@ export function groupByDate(txs, rates) {
 }
 
 /** Ngày giao dịch gần nhất theo từng đối tác (để biết khoản nợ "nằm" bao lâu). */
-export function lastDebtDates(txs) {
+export function lastDebtDates(txs, accounts = []) {
   const m = new Map();
-  for (const t of txs) {
-    if (!DEBT_SIGN[t.kind] || !t.partyId) continue;
-    if (!m.has(t.partyId) || m.get(t.partyId) < t.date) m.set(t.partyId, t.date);
+  for (const { t, partyId } of debtRows(txs, accounts)) {
+    if (!m.has(partyId) || m.get(partyId) < t.date) m.set(partyId, t.date);
   }
   return m;
 }

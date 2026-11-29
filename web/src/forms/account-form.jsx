@@ -5,7 +5,7 @@ import { ACCOUNT_KINDS } from '@logic/model.js';
 import { openDialog, useDialog, confirmBox } from '@/lib/dialogs.jsx';
 import { toast } from '@/lib/toast.js';
 import { errMsg } from '@/lib/format.js';
-import { currencyOptions } from '@/lib/options.js';
+import { currencyOptions, partyOptions, partyById } from '@/lib/options.js';
 import { Modal } from '@/components/ui/modal.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Field, FieldRow } from '@/components/ui/field.jsx';
@@ -13,24 +13,48 @@ import { Input } from '@/components/ui/input.jsx';
 import { Select } from '@/components/ui/select.jsx';
 import { CheckRow } from '@/components/ui/checkbox.jsx';
 import { MoneyInput, readAmount } from '@/components/ui/money-input.jsx';
+import { Segmented } from '@/components/ui/segmented.jsx';
+import { SelectWithAdd, InfoNote } from '@/components/forms/pickers.jsx';
+import { openPartyForm } from './party-form.jsx';
 
-function AccountForm({ account: a, onSaved }) {
+const OWNERS = [
+  { value: 'me', label: 'Của tôi' },
+  { value: 'other', label: 'Người khác giữ hộ' },
+];
+
+/**
+ * Thêm / sửa tài khoản. Tài khoản "người khác giữ hộ" (holderId): tài khoản ngân hàng của người khác mà tiền của
+ * mình đôi khi chuyển vào (ví dụ khách đổi tiền chuyển vào Sber của anh Nam). Tiền vào = người đó nợ mình thêm.
+ * @param {{ allowHeld?: boolean, holderId?: string }} opts  allowHeld: cho chọn "Người khác giữ hộ"; holderId: chọn sẵn người giữ
+ */
+function AccountForm({ account: a, onSaved, allowHeld = false, holderId: presetHolder = '' }) {
   const { close } = useDialog();
   const used = a ? store.all('txs').some((t) => t.accountId === a.id || t.toAccountId === a.id) : false;
-  const [st, setSt] = useState(() => ({
-    name: a ? a.name : '', kind: a ? a.kind : 'bank', currency: a ? a.currency : 'VND',
-    networth: a ? a.networth !== false : true, archived: a ? !!a.archived : false,
-    opening: a && a.opening ? String(a.opening) : '',
-  }));
+  const [st, setSt] = useState(() => {
+    const held = a ? !!a.holderId : !!presetHolder;
+    return {
+      owner: held ? 'other' : 'me', holderId: a ? a.holderId || '' : presetHolder,
+      name: a ? a.name : '', kind: a ? a.kind : 'bank', currency: a ? a.currency : held ? 'RUB' : 'VND',
+      networth: a ? a.networth !== false : true, archived: a ? !!a.archived : false,
+      opening: a && a.opening ? String(a.opening) : '',
+    };
+  });
   const patch = (p) => setSt((s) => ({ ...s, ...p }));
+  const isOther = st.owner === 'other';
+  // Đổi chủ tài khoản khi đã có giao dịch sẽ làm sai công nợ / số dư cũ → chỉ cho đổi khi chưa dùng.
+  const showOwner = !!(a ? a.holderId || allowHeld : allowHeld || presetHolder);
+  const holder = partyById(st.holderId);
 
   async function onSave() {
+    if (isOther && !holder) return toast('Chọn người đang giữ tài khoản này.', 'error');
     if (!st.name.trim()) return toast('Nhập tên tài khoản.', 'error');
     const op = readAmount(st.opening, st.currency);
     try {
       const d = await store.put('accounts', {
         ...(a || {}), name: st.name.trim(), kind: st.kind, currency: st.currency,
-        opening: Number.isNaN(op) ? 0 : op, networth: st.networth, archived: st.archived,
+        // Tài khoản giữ hộ: không có số dư đầu kỳ (số đầu kỳ ghi bằng "Cộng nợ" trong Vay nợ cho rõ ràng).
+        opening: isOther || Number.isNaN(op) ? 0 : op, networth: isOther ? true : st.networth, archived: st.archived,
+        holderId: isOther ? st.holderId : '',
       });
       close();
       toast('Đã lưu tài khoản.', 'ok');
@@ -45,7 +69,7 @@ function AccountForm({ account: a, onSaved }) {
 
   return (
     <Modal
-      title={a ? 'Sửa tài khoản' : 'Thêm tài khoản'}
+      title={a ? 'Sửa tài khoản' : isOther ? 'Thêm tài khoản người khác' : 'Thêm tài khoản'}
       onSubmit={onSave}
       footer={(
         <>
@@ -56,8 +80,31 @@ function AccountForm({ account: a, onSaved }) {
       )}
     >
       <div className="grid gap-4">
+        {showOwner ? (
+          <Field label="Chủ tài khoản" hint={used ? 'Đã có giao dịch nên không đổi được chủ tài khoản.' : null}>
+            <Segmented options={OWNERS} value={st.owner} onChange={(v) => !used && patch({ owner: v, currency: a ? st.currency : v === 'other' ? 'RUB' : 'VND' })} aria-label="Chủ tài khoản" />
+          </Field>
+        ) : null}
+        {isOther ? (
+          <>
+            <Field label="Người giữ tài khoản">
+              <SelectWithAdd
+                options={partyOptions()}
+                value={st.holderId}
+                onChange={(v) => patch({ holderId: v })}
+                placeholder="Chọn người"
+                addLabel="Người mới"
+                disabled={used}
+                onAdd={() => { if (!used) openPartyForm({ onSaved: (p) => patch({ holderId: p.id }) }); }}
+              />
+            </Field>
+            <InfoNote tone="primary">
+              {`Tiền của bạn chuyển vào tài khoản này (ghi là khoản thu) = ${holder ? holder.name : 'người đó'} nợ bạn thêm; khoản chi từ đây = bớt nợ. Số dư không tính vào tiền của bạn mà cộng vào mục Vay nợ của người đó.`}
+            </InfoNote>
+          </>
+        ) : null}
         <Field label="Tên tài khoản">
-          <Input value={st.name} placeholder="Ví dụ: Thẻ MB, Gazprom…" onChange={(e) => patch({ name: e.target.value })} />
+          <Input value={st.name} placeholder={isOther ? 'Ví dụ: Sber, Tinkoff…' : 'Ví dụ: Thẻ MB, Gazprom…'} onChange={(e) => patch({ name: e.target.value })} />
         </Field>
         <FieldRow>
           <Field label="Loại">
@@ -67,11 +114,13 @@ function AccountForm({ account: a, onSaved }) {
             <Select options={currencyOptions} value={st.currency} onChange={(v) => patch({ currency: v })} disabled={used} />
           </Field>
         </FieldRow>
-        <Field label="Số dư đầu kỳ" hint="Số dư ghi nhận trước giao dịch đầu tiên. Số dư hiện tại luôn được tính từ đây + giao dịch.">
-          <MoneyInput value={st.opening} onChange={(v) => patch({ opening: v })} currency={st.currency} />
-        </Field>
+        {!isOther ? (
+          <Field label="Số dư đầu kỳ" hint="Số dư ghi nhận trước giao dịch đầu tiên. Số dư hiện tại luôn được tính từ đây + giao dịch.">
+            <MoneyInput value={st.opening} onChange={(v) => patch({ opening: v })} currency={st.currency} />
+          </Field>
+        ) : null}
         <div className="grid gap-3 rounded-2xl bg-muted/60 p-3.5">
-          <CheckRow checked={st.networth} onChange={(v) => patch({ networth: v })}>Tính vào tổng tài sản</CheckRow>
+          {!isOther ? <CheckRow checked={st.networth} onChange={(v) => patch({ networth: v })}>Tính vào tổng tài sản</CheckRow> : null}
           <CheckRow checked={st.archived} onChange={(v) => patch({ archived: v })}>Ẩn (lưu trữ) tài khoản này</CheckRow>
         </div>
       </div>
@@ -79,6 +128,6 @@ function AccountForm({ account: a, onSaved }) {
   );
 }
 
-export function openAccountForm(account = null, { onSaved } = {}) {
-  return openDialog(() => <AccountForm account={account} onSaved={onSaved} />);
+export function openAccountForm(account = null, { onSaved, allowHeld = false, holderId = '' } = {}) {
+  return openDialog(() => <AccountForm account={account} onSaved={onSaved} allowHeld={allowHeld} holderId={holderId} />);
 }

@@ -61,7 +61,7 @@ export function convertProfit({ amount, unit = 'VND', cardCurrency = 'VND', rate
  * → thẻ bất kỳ. Thẻ nào cũng được (VND hoặc ngoại tệ); vndOnly: chỉ xét thẻ VND (dùng cho cộng bù hàng loạt).
  */
 export function pickProfitAccountId(accounts, params = {}, lastId = '', { vndOnly = false } = {}) {
-  const list = (accounts || []).filter((a) => !a.archived && (!vndOnly || a.currency === 'VND'));
+  const list = (accounts || []).filter((a) => !a.archived && !a.holderId && (!vndOnly || a.currency === 'VND'));
   if (params.dealAccountId && list.some((a) => a.id === params.dealAccountId)) return params.dealAccountId;
   if (lastId && list.some((a) => a.id === lastId)) return lastId;
   const vnd = list.filter((a) => a.currency === 'VND');

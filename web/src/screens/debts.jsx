@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
-import { ArrowDownLeft, ArrowDownRight, ArrowUpLeft, ArrowUpRight, ChevronLeft, HandCoins, Pencil, Plus, Share2, UserPlus } from 'lucide-react';
+import { ArrowDownLeft, ArrowDownRight, ArrowUpLeft, ArrowUpRight, ChevronLeft, HandCoins, Landmark, Pencil, Plus, Share2, UserPlus } from 'lucide-react';
 import { store, useStore } from '@/lib/store-hooks.js';
 import { money } from '@/lib/format.js';
-import { debtBalances, lastDebtDates, DEBT_SIGN } from '@logic/calc.js';
+import { accountBalances, debtBalances, debtRows, lastDebtDates } from '@logic/calc.js';
 import { fmtDate, daysBetween, todayStr } from '@logic/dates.js';
 import { roundTo } from '@logic/money.js';
-import { openTxForm, openPartyForm, openShareStatement } from '@/forms/index.js';
+import { openTxForm, openPartyForm, openShareStatement, openAccountForm } from '@/forms/index.js';
 import { PageHeader } from '@/components/page-header.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Card, Section } from '@/components/ui/card.jsx';
@@ -31,8 +31,9 @@ function DebtList() {
 
   const { rows, owedToMe, iOwe } = useMemo(() => {
     const txs = store.all('txs');
-    const debts = debtBalances(txs);
-    const last = lastDebtDates(txs);
+    const accounts = store.all('accounts');
+    const debts = debtBalances(txs, accounts);
+    const last = lastDebtDates(txs, accounts);
     const parties = store.all('parties').filter((p) => (p.role || 'person') === 'person' || p.role === 'family' || debts.has(p.id));
     const list = parties.map((p) => ({ p, o: debts.get(p.id) || {}, d: last.get(p.id) }))
       .filter((x) => showSettled || Object.values(x.o).some((v) => Math.abs(v) > 1e-9))
@@ -117,15 +118,20 @@ function PartyDetail({ id }) {
   const first = useFirstRender();
   const p = store.byId('parties', id);
 
-  const { withRun, run } = useMemo(() => {
-    const list = store.all('txs').filter((t) => t.partyId === id && DEBT_SIGN[t.kind])
-      .sort((a, b) => (a.date === b.date ? (a.ts || 0) - (b.ts || 0) : a.date < b.date ? -1 : 1));
+  const { withRun, run, held } = useMemo(() => {
+    const txs = store.all('txs');
+    const accounts = store.all('accounts');
+    // Vay nợ + tiền vào / ra tài khoản người này giữ hộ (calc.debtRows)
+    const list = debtRows(txs, accounts).filter((r) => r.partyId === id)
+      .sort((a, b) => (a.t.date === b.t.date ? (a.t.ts || 0) - (b.t.ts || 0) : a.t.date < b.t.date ? -1 : 1));
     const acc = {};
-    const out = list.map((t) => {
-      acc[t.currency] = roundTo((acc[t.currency] || 0) + DEBT_SIGN[t.kind] * t.amount, 6);
-      return { t, run: { ...acc } };
+    const out = list.map((r) => {
+      acc[r.currency] = roundTo((acc[r.currency] || 0) + r.amount, 6);
+      return { ...r, run: { ...acc } };
     });
-    return { withRun: out, run: acc };
+    const bal = accountBalances(accounts, txs);
+    const mine = accounts.filter((a) => a.holderId === id).map((a) => ({ a, bal: bal.get(a.id) || 0 }));
+    return { withRun: out, run: acc, held: mine };
   }, [ver, id]);
 
   const back = <Button asChild variant="ghost" size="sm" className="-ml-2 mb-1 text-muted-foreground"><a href="#/debts"><ChevronLeft className="size-4" />Quay lại</a></Button>;
@@ -161,6 +167,26 @@ function PartyDetail({ id }) {
               <Button key={kind} variant="outline" onClick={() => openTxForm({ group: 'debt', kind, partyId: id })}><Icon className="size-4" />{label}</Button>
             ))}
           </div>
+          <div className="mt-4 grid gap-2 rounded-2xl bg-muted/60 p-3.5" data-testid="held-box">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[13px] font-semibold">Tài khoản {p.name} giữ hộ</span>
+              <Button size="sm" variant="ghost" onClick={() => openAccountForm(null, { holderId: id })}><Plus className="size-3.5" />Thêm</Button>
+            </div>
+            {held.length ? (
+              <div className="flex flex-wrap gap-1.5">
+                {held.map(({ a, bal }) => (
+                  <button key={a.id} type="button" onClick={() => openAccountForm(a)} className="tnum inline-flex items-center gap-1.5 rounded-full border bg-card px-3 py-1 text-[13px] font-semibold hover:bg-muted">
+                    <Landmark className="size-3.5 text-muted-foreground" />{a.name}<span className="text-muted-foreground">{money(bal, a.currency)}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <p className="text-xs text-muted-foreground">
+              {held.length
+                ? 'Tiền vào các tài khoản này = người này giữ thêm tiền của bạn (nợ bạn thêm); tiền ra = bớt nợ. Số dư đã nằm trong số nợ ở trên.'
+                : 'Khi khách chuyển tiền của bạn vào tài khoản của người này, thêm tài khoản đó ở đây rồi chọn nó lúc ghi khoản thu: số tiền tự cộng vào nợ.'}
+            </p>
+          </div>
         </Section>
       </Reveal>
 
@@ -170,10 +196,13 @@ function PartyDetail({ id }) {
         <Reveal enabled={first} index={1}>
           <Section title="Lịch sử" flush>
             <RowList>
-              {[...withRun].reverse().map(({ t, run: r }) => (
-                <div key={t.id}>
+              {[...withRun].reverse().map(({ t, run: r, currency, amount, kind }, i) => (
+                <div key={`${t.id}-${kind}-${i}`}>
                   <TxRow tx={t} showDate onClick={() => openTxForm({ tx: t })} />
-                  <div className="tnum -mt-1.5 pb-2.5 pl-[4.5rem] pr-4 text-xs text-muted-foreground sm:pl-[4.75rem]">{`Số dư sau: ${money(r[t.currency], t.currency, { sign: true })}`}</div>
+                  <div className="tnum -mt-1.5 pb-2.5 pl-[4.5rem] pr-4 text-xs text-muted-foreground sm:pl-[4.75rem]">
+                    {kind === 'held_in' || kind === 'held_out' ? `${kind === 'held_in' ? 'Nhận hộ' : 'Chuyển hộ'} ${money(amount, currency, { sign: true })} · ` : ''}
+                    {`Số dư sau: ${money(r[currency], currency, { sign: true })}`}
+                  </div>
                 </div>
               ))}
             </RowList>

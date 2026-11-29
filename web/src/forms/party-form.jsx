@@ -23,6 +23,7 @@ function deleteWarning(p, u) {
     '',
   ];
   if (u.txs.length) lines.push(`Xóa người này sẽ xóa luôn ${u.txs.length} giao dịch đó. Số dư các thẻ liên quan được tính lại như thể các khoản này chưa từng có.`);
+  if (u.heldAccounts.length) lines.push(`Tài khoản người này giữ hộ (${u.heldAccounts.map((a) => a.name).join(', ')}) cũng bị xóa.`);
   if (u.deals.length) lines.push('Lệnh đổi tiền được giữ nguyên, chỉ bỏ tên người.');
   lines.push('Không hoàn tác được. Nên xuất sao lưu trong Cài đặt trước nếu chưa chắc.');
   return lines.join('\n');
@@ -44,7 +45,7 @@ function PartyForm({ party: p, opts }) {
   }
 
   async function onDelete() {
-    const u = partyUsage(p.id, { txs: store.all('txs'), deals: store.all('deals') });
+    const u = partyUsage(p.id, { txs: store.all('txs'), deals: store.all('deals'), accounts: store.all('accounts') });
     const ok = u.used
       ? await confirmBox(deleteWarning(p, u), { okLabel: 'Xóa cả giao dịch', danger: true, title: 'Xóa người và giao dịch?' })
       : await confirmBox(`Xóa “${p.name}”?`, { okLabel: 'Xóa', danger: true });

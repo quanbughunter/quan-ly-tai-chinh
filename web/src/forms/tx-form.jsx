@@ -14,7 +14,7 @@ import { openDialog, useDialog, confirmBox } from '@/lib/dialogs.jsx';
 import { toast } from '@/lib/toast.js';
 import { errMsg } from '@/lib/format.js';
 import { lsGet, lsSet } from '@/lib/storage.js';
-import { accountOptions, categoryOptions, partyOptions, currencyOptions, accById, partyById } from '@/lib/options.js';
+import { accountOptions, categoryOptions, partyOptions, currencyOptions, accById, partyById, holderName } from '@/lib/options.js';
 import { Modal } from '@/components/ui/modal.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Field, FieldRow } from '@/components/ui/field.jsx';
@@ -44,9 +44,14 @@ const nameOf = (id) => (partyById(id) || {}).name || '?';
 /** Đổi tiền tệ thì các phần nhập tay của người chia nợ không còn đúng đơn vị → bỏ, chia đều lại. */
 const resetShares = (debt) => ({ ...debt, manual: {}, bad: {}, text: {} });
 
+/** Loại giao dịch được chọn tài khoản người khác giữ hộ (thu, chi, chuyển). Vay nợ / điều chỉnh thì không. */
+const HELD_GROUPS = ['expense', 'income', 'transfer'];
+
 function defaultAccountId(init, t) {
   const last = lsGet('qltc:lastAccount');
-  const pick = init.accountId || (t && t.accountId) || (last && accById(last) ? last : '') || (accountOptions()[0] || {}).value || '';
+  // Không tự chọn sẵn tài khoản người khác giữ hộ: phải chọn tay để khỏi ghi nhầm tiền của mình vào nợ của người khác.
+  const lastOk = last && accById(last) && !accById(last).holderId;
+  const pick = init.accountId || (t && t.accountId) || (lastOk ? last : '') || (accountOptions()[0] || {}).value || '';
   return accById(pick) ? pick : '';
 }
 
@@ -70,6 +75,15 @@ function initialState(init, t, defAcc) {
     // Khoản thu danh mục «Học bổng» ghi vào mục Học bổng MIIGAiK. Sửa khoản thu cũ ở thẻ không phải ₽ thì mặc định tắt để vẫn lưu được.
     sch: { on: t ? isReceivingAccount(accById(t.accountId)) : true, month: '', availableDate: '' },
   };
+}
+
+/** Dòng giải thích khi chọn tài khoản người khác giữ hộ. */
+function heldNote(group, who, toWho) {
+  if (group === 'income') return `Tài khoản ${who} giữ hộ: khoản thu này cộng vào số ${who} nợ bạn (trong Vay nợ).`;
+  if (group === 'expense') return `Tài khoản ${who} giữ hộ: khoản chi này trừ vào số ${who} nợ bạn (chi nhiều hơn số đang giữ thì thành bạn nợ ${who}).`;
+  if (who && toWho) return `Từ tài khoản ${who} giữ hộ sang tài khoản ${toWho} giữ hộ: ${who} bớt nợ, ${toWho} nợ thêm.`;
+  if (who) return `${who} chuyển tiền đang giữ hộ sang tài khoản của bạn: số ${who} nợ bạn giảm đi.`;
+  return `Chuyển vào tài khoản ${toWho} giữ hộ: số ${toWho} nợ bạn tăng thêm.`;
 }
 
 function TxForm({ init }) {
@@ -102,9 +116,19 @@ function TxForm({ init }) {
     ? validateScholarshipEntry({ ...schInput, amount: readAmount(st.amount, cur) || 1, accountId: st.accountId }, store.all('accounts')) || scholarshipClash(schInput.month, t ? t.id : '')
     : '';
 
+  const heldOk = HELD_GROUPS.includes(group);
+  const heldWho = a && a.holderId ? holderName(a) : '';
+  const toHeldWho = group === 'transfer' && to && to.holderId ? holderName(to) : '';
+
   const setGroup = (v) => setSt((s) => {
     const n = { ...s, group: v };
     if ((v === 'transfer' || v === 'adjust') && !s.accountId) n.accountId = defAcc;
+    // Vay nợ / điều chỉnh không dùng tài khoản người khác giữ hộ → về tài khoản mặc định của mình.
+    if (!HELD_GROUPS.includes(v) && (accById(n.accountId) || {}).holderId) {
+      const own = accById(defAcc) && !accById(defAcc).holderId ? defAcc : '';
+      n.accountId = own;
+      if (accById(own)) n.currency = accById(own).currency;
+    }
     const acc = accById(n.accountId);
     if (v === 'debt' && acc) n.currency = acc.currency; // mặc định: khoản nợ cùng tiền tệ với tài khoản
     return n;
@@ -172,7 +196,7 @@ function TxForm({ init }) {
     }
     try {
       await store.put('txs', doc);
-      if (a) lsSet('qltc:lastAccount', a.id);
+      if (a && !a.holderId) lsSet('qltc:lastAccount', a.id);
       close();
       toast(t ? 'Đã cập nhật giao dịch.' : 'Đã lưu giao dịch.', 'ok');
     } catch (e) { toast(errMsg(e), 'error'); }
@@ -240,15 +264,21 @@ function TxForm({ init }) {
           <Field label={schOn ? 'Ngày thực nhận' : 'Ngày'}><Input type="date" value={st.date} onChange={(e) => patch({ date: e.target.value })} /></Field>
           <Field label={group === 'transfer' ? 'Từ tài khoản' : 'Tài khoản'}>
             <SelectWithAdd
-              options={accountOptions({ none: canNone ? NO_ACCOUNT_LABEL : null })}
+              options={accountOptions({ none: canNone ? NO_ACCOUNT_LABEL : null, held: heldOk })}
               value={st.accountId}
               onChange={setAccount}
               placeholder="Chọn tài khoản"
               addLabel="Tài khoản mới"
-              onAdd={() => openAccountForm(null, { onSaved: (d) => patch({ accountId: d.id, currency: d.currency }) })}
+              onAdd={() => openAccountForm(null, { allowHeld: heldOk, onSaved: (d) => setAccount(d.id) })}
             />
           </Field>
         </FieldRow>
+
+        {heldWho || toHeldWho ? (
+          <div className="-mt-2" data-testid="held-note">
+            <InfoNote tone="primary">{heldNote(group, heldWho, toHeldWho)}</InfoNote>
+          </div>
+        ) : null}
 
         <AnimatePresence initial={false}>
           {noAcc ? (
@@ -261,11 +291,11 @@ function TxForm({ init }) {
         {group === 'transfer' ? (
           <Field label="Sang tài khoản">
             <SelectWithAdd
-              options={accountOptions({ none: '— Chọn —' })}
+              options={accountOptions({ none: '— Chọn —', held: true })}
               value={st.toAccountId}
               onChange={(v) => patch({ toAccountId: v })}
               addLabel="Tài khoản mới"
-              onAdd={() => openAccountForm(null, { onSaved: (d) => patch({ toAccountId: d.id }) })}
+              onAdd={() => openAccountForm(null, { allowHeld: true, onSaved: (d) => patch({ toAccountId: d.id }) })}
             />
           </Field>
         ) : null}

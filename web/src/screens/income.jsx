@@ -49,7 +49,7 @@ export default function Income() {
       <MonthNav month={F.month} all={F.all} onPrev={() => set({ month: addMonths(F.month, -1) })} onNext={() => set({ month: addMonths(F.month, 1) })} onAll={(all) => set({ all })} />
 
       <div className="grid grid-cols-2 gap-2">
-        <Select aria-label="Tài khoản" options={[{ value: '', label: 'Mọi tài khoản' }, ...accountOptions({ includeArchived: true })]} value={F.accountId} onChange={(v) => set({ accountId: v })} />
+        <Select aria-label="Tài khoản" options={[{ value: '', label: 'Mọi tài khoản' }, ...accountOptions({ includeArchived: true, held: true })]} value={F.accountId} onChange={(v) => set({ accountId: v })} />
         <Select aria-label="Nguồn thu" options={categoryOptions('income', 'Mọi nguồn thu')} value={F.categoryId} onChange={(v) => set({ categoryId: v })} />
       </div>
 

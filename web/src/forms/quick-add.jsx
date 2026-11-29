@@ -9,15 +9,15 @@ import { openDialog, useDialog } from '@/lib/dialogs.jsx';
 import { toast } from '@/lib/toast.js';
 import { errMsg } from '@/lib/format.js';
 import { lsGet, lsSet } from '@/lib/storage.js';
-import { accountOptions, partyById, accById } from '@/lib/options.js';
+import { accountOptions, partyById, accById, holderName } from '@/lib/options.js';
 import { Modal } from '@/components/ui/modal.jsx';
 import { Button } from '@/components/ui/button.jsx';
 import { Field, FieldRow } from '@/components/ui/field.jsx';
 import { Input, Textarea } from '@/components/ui/input.jsx';
-import { Select } from '@/components/ui/select.jsx';
 import { CalcPad } from '@/components/ui/calc-pad.jsx';
 import { MoneyInput } from '@/components/ui/money-input.jsx';
-import { InfoNote } from '@/components/forms/pickers.jsx';
+import { InfoNote, SelectWithAdd } from '@/components/forms/pickers.jsx';
+import { openAccountForm } from './account-form.jsx';
 import { QuickItem, QuickErrorRow } from '@/components/forms/quick-item.jsx';
 import { buildItems, catByName, homeKey, settleItem, schEntryOf, schProblemOf, SHARE_PEOPLE_KEY } from '@/components/forms/quick-helpers.js';
 import { saveScholarshipEntry } from '@logic/scholarship.js';
@@ -30,7 +30,7 @@ function QuickAdd({ initialText, income }) {
   const { close } = useDialog();
   const [accountId, setAccountId] = useState(() => {
     const last = lsGet('qltc:lastAccount');
-    if (last && accById(last)) return last;
+    if (last && accById(last) && !accById(last).holderId) return last; // không tự chọn tài khoản người khác giữ hộ
     return (accountOptions()[0] || {}).value || ''; // không có tài khoản nào → "không gắn tài khoản"
   });
   const [date, setDate] = useState(todayStr);
@@ -93,7 +93,7 @@ function QuickAdd({ initialText, income }) {
         if (r.updated) updated += 1; else created += 1;
       }
       if (docs.length) await store.putMany('txs', docs);
-      if (account) lsSet('qltc:lastAccount', account.id);
+      if (account && !account.holderId) lsSet('qltc:lastAccount', account.id);
       if (lastPeople) lsSet(SHARE_PEOPLE_KEY, JSON.stringify(lastPeople));
       for (const i of okItems) if (i.kind === 'income') lsSet(homeKey(i.categoryId), i.home && i.home.on ? '1' : '0');
       close();
@@ -139,10 +139,23 @@ function QuickAdd({ initialText, income }) {
           ) : null}
         </div>
         <FieldRow>
-          <Field label="Tài khoản"><Select options={accountOptions({ none: NO_ACCOUNT_LABEL })} value={accountId} onChange={onAccount} /></Field>
+          <Field label="Tài khoản">
+            <SelectWithAdd
+              options={accountOptions({ none: NO_ACCOUNT_LABEL, held: true })}
+              value={accountId}
+              onChange={onAccount}
+              addLabel="Tài khoản mới"
+              onAdd={() => openAccountForm(null, { allowHeld: true, onSaved: (d) => onAccount(d.id) })}
+            />
+          </Field>
           <Field label="Ngày"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
         </FieldRow>
         {noAcc ? <InfoNote tone="primary">{NO_ACCOUNT_NOTE} Tiền tệ mặc định là VND; gõ “12 usd”, “300 rub” để đổi.</InfoNote> : null}
+        {account && account.holderId ? (
+          <div data-testid="held-note">
+            <InfoNote tone="primary">{`Tài khoản ${holderName(account)} giữ hộ: khoản thu cộng vào số ${holderName(account)} nợ bạn, khoản chi trừ đi (xem trong Vay nợ).`}</InfoNote>
+          </div>
+        ) : null}
 
         {shown.length ? (
           <p className="text-[13px] text-muted-foreground" aria-live="polite">

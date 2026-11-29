@@ -43,7 +43,7 @@ function ShareStatement({ partyId }) {
   const [link, setLink] = useState('');
 
   const st = useMemo(
-    () => buildStatement({ txs: store.all('txs'), partyId, owner, party: name, note, from, asOf: todayStr() }),
+    () => buildStatement({ txs: store.all('txs'), accounts: store.all('accounts'), partyId, owner, party: name, note, from, asOf: todayStr() }),
     [partyId, name, owner, from, note],
   );
   const sums = summarize(st);

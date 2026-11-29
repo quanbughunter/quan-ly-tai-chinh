@@ -11,6 +11,7 @@ import asyncio, datetime, json, sys
 from playwright.async_api import async_playwright
 
 URL = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:8140/'
+SHOT_DIR = (sys.argv[2].rstrip('/') + '/') if len(sys.argv) > 2 else '/tmp/'  # ảnh chụp minh họa (không phải điều kiện test)
 FAILS = []
 
 
@@ -665,6 +666,77 @@ async def main():
         await pg.wait_for_timeout(500)
         check('bỏ tick ô học bổng: lưu được như khoản thu thường', await dialog_count(pg) == 0)
         check('console sạch (Học bổng)', not pg.logs, pg.logs[:3])
+        await pg.context.close()
+
+        # ── Tài khoản người khác giữ hộ (khách chuyển rúp vào Sber của anh Nam → anh Nam nợ mình) ──
+        pg = await new_page(b, {'width': 390, 'height': 844})
+        await seed(pg)
+        await pg.get_by_label('Thêm giao dịch').first.click()
+        await pg.wait_for_timeout(500)
+        await pg.get_by_text('Khoản thu', exact=True).first.click()
+        await pg.wait_for_timeout(600)
+        d = pg.locator('[role=dialog]').last
+        await d.get_by_role('button', name='Tài khoản mới').click()
+        await pg.wait_for_timeout(500)
+        af = pg.locator('[role=dialog]').last
+        check('Nhập nhanh → Tài khoản mới: có lựa chọn "Người khác giữ hộ"', await af.get_by_role('tab', name='Người khác giữ hộ').count() == 1)
+        await af.get_by_role('tab', name='Người khác giữ hộ').click()
+        await pg.wait_for_timeout(300)
+        await af.get_by_role('button', name='Lưu').click()
+        await pg.wait_for_timeout(300)
+        check('chưa chọn người giữ: không lưu được', await dialog_count(pg) == 2)
+        await af.get_by_role('button', name='Người mới').click()
+        await pg.wait_for_timeout(500)
+        pf = pg.locator('[role=dialog]').last
+        await pf.locator('input').first.fill('Anh Nam Test')
+        await pf.get_by_role('button', name='Lưu').click()
+        await pg.wait_for_timeout(500)
+        await af.get_by_placeholder('Ví dụ: Sber, Tinkoff…').fill('Sber')
+        check('tài khoản người khác: mặc định RUB, không có ô số dư đầu kỳ', 'RUB' in await af.inner_text() and await af.get_by_text('Số dư đầu kỳ').count() == 0)
+        await af.get_by_role('button', name='Lưu').click()
+        await pg.wait_for_timeout(600)
+        acc = await pg.evaluate("window.__qltc.store.all('accounts').find(a => a.name === 'Sber')")
+        party = await pg.evaluate("window.__qltc.store.all('parties').find(p => p.name === 'Anh Nam Test')")
+        check('lưu tài khoản người khác: có holderId = người mới, RUB', bool(acc) and bool(party) and acc.get('holderId') == party['id'] and acc['currency'] == 'RUB', acc)
+        check('Nhập nhanh tự chọn tài khoản vừa tạo và hiện dòng giải thích', await d.get_by_test_id('held-note').count() == 1 and 'Anh Nam Test' in await d.get_by_test_id('held-note').inner_text())
+        await d.locator('textarea').fill('khách A 10k')
+        await pg.wait_for_timeout(500)
+        await d.screenshot(path=SHOT_DIR + 'held_quickadd.png')
+        await d.get_by_role('button', name='Lưu tất cả').click()
+        await pg.wait_for_timeout(700)
+        t_in = await pg.evaluate("window.__qltc.store.all('txs').filter(t => t.accountId === %s)" % repr(acc['id']).replace("'", '"'))
+        check('lưu: một khoản thu 10.000 ₽ vào tài khoản giữ hộ', len(t_in) == 1 and t_in[0]['kind'] == 'income' and t_in[0]['amount'] == 10000 and t_in[0]['currency'] == 'RUB', t_in)
+        # Vay nợ: anh Nam nợ mình 10.000 ₽
+        await goto(pg, 'debts')
+        row = pg.locator('a[href="#/debts/%s"]' % party['id'])
+        check('Vay nợ: Anh Nam Test nợ mình +10.000 ₽', await row.count() == 1 and '10.000' in await row.inner_text(), await row.inner_text() if await row.count() else '')
+        # Khoản chi 4.000 ₽ từ tài khoản đó (anh Nam chuyển hộ) → còn 6.000 ₽
+        await pg.evaluate("window.__qltc.forms.openTxForm({ group: 'expense', accountId: %s })" % repr(acc['id']).replace("'", '"'))
+        await pg.wait_for_timeout(600)
+        d = pg.locator('[role=dialog]').last
+        check('form Chi: hiện dòng "khoản chi này trừ vào số … nợ bạn"', await d.get_by_test_id('held-note').count() == 1 and 'trừ vào' in await d.get_by_test_id('held-note').inner_text())
+        await d.locator('div.relative:has([data-testid=calc-toggle]) input').first.fill('4k')
+        await d.get_by_role('button', name='Lưu').last.click()
+        await pg.wait_for_timeout(600)
+        await goto(pg, 'debts/' + party['id'])
+        await pg.wait_for_timeout(300)
+        view = await pg.locator('#view').inner_text()
+        check('chi tiết người: số dư còn +6.000 ₽, lịch sử có "Nhận hộ" và "Chuyển hộ"', '6.000' in view and 'Nhận hộ' in view and 'Chuyển hộ' in view, view[:300])
+        check('chi tiết người: ô "Tài khoản … giữ hộ" có Sber', 'Sber' in await pg.get_by_test_id('held-box').inner_text())
+        await pg.locator('#view').screenshot(path=SHOT_DIR + 'held_debt.png')
+        # Tài khoản: mục riêng, không cộng vào tổng RUB của mình
+        await goto(pg, 'accounts')
+        check('màn Tài khoản: mục "Người khác giữ hộ" có Sber · Anh Nam Test', await pg.get_by_test_id('held-accounts').count() == 1 and 'Anh Nam Test giữ hộ' in await pg.get_by_test_id('held-accounts').inner_text())
+        # Đổi sang Vay nợ trong form: không còn chọn được tài khoản giữ hộ
+        await pg.evaluate("window.__qltc.forms.openTxForm({ group: 'income', accountId: %s })" % repr(acc['id']).replace("'", '"'))
+        await pg.wait_for_timeout(500)
+        d = pg.locator('[role=dialog]').last
+        await d.get_by_role('tab', name='Vay nợ').click()
+        await pg.wait_for_timeout(300)
+        check('chuyển sang Vay nợ: bỏ tài khoản giữ hộ, dòng giải thích biến mất', await d.get_by_test_id('held-note').count() == 0)
+        await pg.keyboard.press('Escape')
+        await pg.wait_for_timeout(300)
+        check('console sạch (tài khoản giữ hộ)', not pg.logs, pg.logs[:3])
         await pg.context.close()
 
         # ── Máy tính 1280×800 ──────────────────────────────────────────────

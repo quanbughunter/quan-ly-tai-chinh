@@ -50,7 +50,7 @@ test('kế hoạch xóa: xóa giao dịch của người đó, chỉ bỏ tên n
 
 function fakeStore() {
   const calls = [];
-  const data = { txs: [...txs], deals: [...deals], parties: [{ id: 'p1' }, { id: 'p2' }] };
+  const data = { txs: [...txs], deals: [...deals], accounts: [], parties: [{ id: 'p1' }, { id: 'p2' }] };
   return {
     calls, data,
     all: (c) => data[c],
@@ -63,7 +63,7 @@ function fakeStore() {
 test('xóa: giao dịch → lệnh đổi tiền → người, người khác không bị đụng tới', async () => {
   const s = fakeStore();
   const r = await deleteParty(s, 'p1');
-  assert.deepEqual(r, { txs: 3, deals: 1 });
+  assert.deepEqual(r, { txs: 3, accounts: 0, deals: 1 });
   assert.deepEqual(s.calls.map((c) => c[0]), ['delMany', 'putMany', 'del']);
   assert.deepEqual(s.data.txs.map((t) => t.id), ['t4', 't5']);
   assert.deepEqual(s.data.parties.map((p) => p.id), ['p2']);
@@ -74,7 +74,7 @@ test('xóa: giao dịch → lệnh đổi tiền → người, người khác kh
 test('người chưa có gì: chỉ gọi xóa người', async () => {
   const s = fakeStore();
   s.data.parties.push({ id: 'p7' });
-  assert.deepEqual(await deleteParty(s, 'p7'), { txs: 0, deals: 0 });
+  assert.deepEqual(await deleteParty(s, 'p7'), { txs: 0, accounts: 0, deals: 0 });
   assert.deepEqual(s.calls, [['del', 'parties', 'p7']]);
 });
 
@@ -83,4 +83,15 @@ test('lỗi khi xóa giao dịch thì người vẫn còn (chưa bị xóa)', as
   s.delMany = async () => { throw new Error('mất mạng'); };
   await assert.rejects(() => deleteParty(s, 'p1'), /mất mạng/);
   assert.ok(s.data.parties.some((p) => p.id === 'p1'));
+});
+
+test('xóa người đang giữ hộ tài khoản: giao dịch qua tài khoản đó → tài khoản → người', async () => {
+  const s = fakeStore();
+  s.data.accounts = [{ id: 'held1', name: 'Sber', currency: 'RUB', holderId: 'p2' }, { id: 'a9', name: 'Của mình', currency: 'RUB' }];
+  s.data.txs.push({ id: 'h1', kind: 'income', amount: 10_000, currency: 'RUB', accountId: 'held1', date: '2026-11-01' });
+  const r = await deleteParty(s, 'p2');
+  assert.equal(r.accounts, 1);
+  assert.deepEqual(s.calls.map((c) => [c[0], c[1]]).slice(0, 2), [['delMany', 'txs'], ['delMany', 'accounts']]);
+  assert.deepEqual(s.data.accounts.map((a) => a.id), ['a9']);
+  assert.ok(!s.data.txs.some((t) => t.id === 'h1'));
 });
