@@ -183,8 +183,8 @@ function PartyDetail({ id }) {
             ) : null}
             <p className="text-xs text-muted-foreground">
               {held.length
-                ? 'Tiền vào các tài khoản này = người này giữ thêm tiền của bạn (nợ bạn thêm); tiền ra = bớt nợ. Số dư đã nằm trong số nợ ở trên.'
-                : 'Khi khách chuyển tiền của bạn vào tài khoản của người này, thêm tài khoản đó ở đây rồi chọn nó lúc ghi khoản thu: số tiền tự cộng vào nợ.'}
+                ? 'Khoản thu vào các tài khoản này = người này nợ bạn thêm; khoản chi = bớt nợ. Khi người này trả nợ, cho vay hay nhận tiền qua các tài khoản này, chọn tài khoản ở ô “… chuyển từ tài khoản” trong form Vay nợ: số dư tài khoản và số nợ cùng khớp.'
+                : 'Khi khách chuyển tiền của bạn vào tài khoản của người này, hoặc người này trả nợ từ tài khoản riêng, thêm tài khoản đó ở đây để ghi cho khớp.'}
             </p>
           </div>
         </Section>

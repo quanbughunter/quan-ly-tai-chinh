@@ -140,3 +140,61 @@ test('tài khoản giữ hộ không bao giờ được chọn làm thẻ nhận
   assert.equal(pickProfitAccountId([accounts[2], { id: 'v2', name: 'MB', currency: 'VND', holderId: 'pNam' }]), '');
   assert.equal(pickProfitAccountId(accounts), 'vnd');
 });
+
+// ── Vay nợ qua tài khoản của người kia (partyAccountId) ─────────────────────
+const acc2 = [
+  { id: 'alpha', name: 'Alpha', currency: 'RUB', kind: 'card' },
+  { id: 'ozon', name: 'Ozon', currency: 'RUB', kind: 'bank', holderId: 'pHien' },
+  { id: 'sberNam', name: 'Sber', currency: 'RUB', kind: 'bank', holderId: 'pNam' },
+];
+const debtOf = (txs, p = 'pHien') => (debtBalances(txs, acc2).get(p) || {}).RUB || 0;
+
+test('anh Hiển trả nợ từ Ozon vào Alpha: Alpha +, Ozon −, nợ giảm đúng một lần', () => {
+  const txs = [
+    { kind: 'lend', amount: 5_000, currency: 'RUB', accountId: 'alpha', partyId: 'pHien', date: '2026-11-01' },
+    { kind: 'repay_in', amount: 5_000, currency: 'RUB', accountId: 'alpha', partyId: 'pHien', partyAccountId: 'ozon', date: '2026-11-05' },
+  ];
+  const bal = accountBalances(acc2, txs);
+  assert.equal(bal.get('alpha'), 0);
+  assert.equal(bal.get('ozon'), -5_000);
+  assert.equal(debtOf(txs), 0);
+});
+
+test('cả 4 loại vay nợ có tài khoản người kia: tiền hai đầu ngược chiều, nợ theo đúng dấu', () => {
+  const one = (kind) => [{ kind, amount: 1_000, currency: 'RUB', accountId: 'alpha', partyId: 'pHien', partyAccountId: 'ozon', date: '2026-11-01' }];
+  const cases = { lend: [-1_000, 1_000, 1_000], repay_out: [-1_000, 1_000, 1_000], repay_in: [1_000, -1_000, -1_000], borrow: [1_000, -1_000, -1_000] };
+  for (const [kind, [alpha, ozon, debt]] of Object.entries(cases)) {
+    const b = accountBalances(acc2, one(kind));
+    assert.deepEqual([b.get('alpha'), b.get('ozon'), debtOf(one(kind))], [alpha, ozon, debt], kind);
+  }
+});
+
+test('khách chuyển vào Ozon rồi anh Hiển chuyển lại về Alpha (ghi là Nhận trả): về 0, không trừ hai lần', () => {
+  const txs = [
+    { kind: 'income', amount: 10_000, currency: 'RUB', accountId: 'ozon', date: '2026-11-01' },
+    { kind: 'repay_in', amount: 10_000, currency: 'RUB', accountId: 'alpha', partyId: 'pHien', partyAccountId: 'ozon', date: '2026-11-02' },
+  ];
+  assert.equal(debtOf(txs), 0);
+  const b = accountBalances(acc2, txs);
+  assert.equal(b.get('ozon'), 0);
+  assert.equal(b.get('alpha'), 10_000);
+  // ghi bằng Chuyển / đổi tiền thì cũng ra đúng như vậy
+  const viaTransfer = [txs[0], { kind: 'transfer', amount: 10_000, currency: 'RUB', accountId: 'ozon', toAccountId: 'alpha', date: '2026-11-02' }];
+  assert.equal(debtOf(viaTransfer), 0);
+});
+
+test('tài khoản người kia không thuộc người trong khoản nợ thì vẫn tính như tài khoản giữ hộ thường', () => {
+  const txs = [{ kind: 'repay_in', amount: 2_000, currency: 'RUB', accountId: 'alpha', partyId: 'pHien', partyAccountId: 'sberNam', date: '2026-11-01' }];
+  assert.equal(debtOf(txs, 'pHien'), -2_000);
+  assert.equal(debtOf(txs, 'pNam'), -2_000); // tiền ra từ tài khoản anh Nam giữ
+});
+
+test('bảng gửi đi: dòng trả nợ ghi kèm tên tài khoản người kia; lọc theo tài khoản thấy giao dịch đó', async () => {
+  const { filterTxs } = await import('../web/js/calc.js');
+  const txs = [{ id: 'r1', kind: 'repay_in', amount: 3_000, currency: 'RUB', accountId: 'alpha', partyId: 'pHien', partyAccountId: 'ozon', date: '2026-11-03', ts: 1, note: 'đợt 1' }];
+  const st = buildStatement({ txs, accounts: acc2, partyId: 'pHien' });
+  assert.deepEqual(st.c[0].r, [['2026-11-03', 'repay_in', 3_000, 'Ozon — đợt 1']]);
+  assert.deepEqual(filterTxs(txs, { accountId: 'ozon' }).map((t) => t.id), ['r1']);
+  const u = partyUsage('pHien', { txs, accounts: acc2 });
+  assert.deepEqual(u.balance, { RUB: -3_000 });
+});

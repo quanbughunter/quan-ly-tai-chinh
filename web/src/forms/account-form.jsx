@@ -25,16 +25,16 @@ const OWNERS = [
 /**
  * Thêm / sửa tài khoản. Tài khoản "người khác giữ hộ" (holderId): tài khoản ngân hàng của người khác mà tiền của
  * mình đôi khi chuyển vào (ví dụ khách đổi tiền chuyển vào Sber của anh Nam). Tiền vào = người đó nợ mình thêm.
- * @param {{ allowHeld?: boolean, holderId?: string }} opts  allowHeld: cho chọn "Người khác giữ hộ"; holderId: chọn sẵn người giữ
+ * @param {{ allowHeld?: boolean, holderId?: string, currency?: string }} opts  allowHeld: cho chọn "Người khác giữ hộ"; holderId: chọn sẵn người giữ; currency: tiền tệ chọn sẵn
  */
-function AccountForm({ account: a, onSaved, allowHeld = false, holderId: presetHolder = '' }) {
+function AccountForm({ account: a, onSaved, allowHeld = false, holderId: presetHolder = '', currency: presetCurrency = '' }) {
   const { close } = useDialog();
-  const used = a ? store.all('txs').some((t) => t.accountId === a.id || t.toAccountId === a.id) : false;
+  const used = a ? store.all('txs').some((t) => t.accountId === a.id || t.toAccountId === a.id || t.partyAccountId === a.id) : false;
   const [st, setSt] = useState(() => {
     const held = a ? !!a.holderId : !!presetHolder;
     return {
       owner: held ? 'other' : 'me', holderId: a ? a.holderId || '' : presetHolder,
-      name: a ? a.name : '', kind: a ? a.kind : 'bank', currency: a ? a.currency : held ? 'RUB' : 'VND',
+      name: a ? a.name : '', kind: a ? a.kind : 'bank', currency: a ? a.currency : presetCurrency || (held ? 'RUB' : 'VND'),
       networth: a ? a.networth !== false : true, archived: a ? !!a.archived : false,
       opening: a && a.opening ? String(a.opening) : '',
     };
@@ -99,7 +99,7 @@ function AccountForm({ account: a, onSaved, allowHeld = false, holderId: presetH
               />
             </Field>
             <InfoNote tone="primary">
-              {`Tiền của bạn chuyển vào tài khoản này (ghi là khoản thu) = ${holder ? holder.name : 'người đó'} nợ bạn thêm; khoản chi từ đây = bớt nợ. Số dư không tính vào tiền của bạn mà cộng vào mục Vay nợ của người đó.`}
+              {`Khoản thu vào tài khoản này = ${holder ? holder.name : 'người đó'} nợ bạn thêm; khoản chi từ đây = bớt nợ. Trong Vay nợ (trả nợ, cho vay…) chọn được tài khoản này làm đầu bên kia. Số dư không tính vào tiền của bạn.`}
             </InfoNote>
           </>
         ) : null}
@@ -128,6 +128,6 @@ function AccountForm({ account: a, onSaved, allowHeld = false, holderId: presetH
   );
 }
 
-export function openAccountForm(account = null, { onSaved, allowHeld = false, holderId = '' } = {}) {
-  return openDialog(() => <AccountForm account={account} onSaved={onSaved} allowHeld={allowHeld} holderId={holderId} />);
+export function openAccountForm(account = null, { onSaved, allowHeld = false, holderId = '', currency = '' } = {}) {
+  return openDialog(() => <AccountForm account={account} onSaved={onSaved} allowHeld={allowHeld} holderId={holderId} currency={currency} />);
 }

@@ -62,7 +62,7 @@ export default function Accounts() {
     const txs = store.all('txs');
     const c = new Map();
     for (const t of txs) {
-      for (const id of [t.accountId, t.toAccountId]) if (id) c.set(id, (c.get(id) || 0) + 1);
+      for (const id of [t.accountId, t.toAccountId, t.partyAccountId]) if (id) c.set(id, (c.get(id) || 0) + 1);
     }
     return { bal: accountBalances(accounts, txs), counts: c };
   }, [ver]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -118,7 +118,7 @@ export default function Accounts() {
               <div data-testid="held-accounts">
                 <RowList>{heldList.map((a) => <AccountRow key={a.id} account={a} balance={bal.get(a.id) || 0} n={counts.get(a.id) || 0} />)}</RowList>
               </div>
-              <p className="px-4 pb-3.5 pt-1 text-xs text-muted-foreground sm:px-5">Số dư = tiền của bạn đang nằm ở tài khoản người đó (người đó nợ bạn). Đã tính trong mục Vay nợ.</p>
+              <p className="px-4 pb-3.5 pt-1 text-xs text-muted-foreground sm:px-5">Số dư = tiền ra vào tài khoản này theo các giao dịch bạn đã ghi. Không cộng vào tổng của bạn; số nợ của từng người xem ở mục Vay nợ.</p>
             </Section>
           </Reveal>
         ) : null}

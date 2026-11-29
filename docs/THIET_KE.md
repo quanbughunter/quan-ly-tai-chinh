@@ -118,6 +118,7 @@ Tài khoản ngân hàng của người khác mà tiền của mình đôi khi c
 | Xem | Vay nợ: số dư người đó đã gồm tiền giữ hộ, lịch sử có dòng “Nhận hộ / Chuyển hộ”; “Gửi bảng nợ” có dòng “Bạn nhận hộ / Bạn chuyển hộ” kèm tên tài khoản. Màn Tài khoản: mục riêng “Người khác giữ hộ”, không cộng vào tổng |
 | Xóa người | Xóa luôn tài khoản người đó giữ hộ và các giao dịch đi qua tài khoản đó |
 
+- **Vay nợ qua tài khoản người kia** (`partyAccountId`): form Vay nợ có ô tài khoản của chính người đó (cùng tiền tệ khoản nợ), ví dụ anh Hiển trả nợ từ Ozon của anh ấy vào Alpha của mình → Alpha +, Ozon −, nợ giảm **một lần** theo `DEBT_SIGN`. Tiền ra / vào tài khoản người kia lúc đó chỉ là mặt kia của cùng khoản tiền nên `debtRows` không cộng thêm (không trừ hai lần). Áp dụng cho cả 4 loại: cho vay, nhận trả, đi vay, trả nợ.
 - Không có số dư đầu kỳ (số đầu kỳ ghi bằng Cộng nợ trong Vay nợ). Đã có giao dịch thì không đổi được người giữ / chủ tài khoản.
 - Logic ở `calc.js` (`debtRows` — nguồn duy nhất cho số dư nợ, lịch sử, bảng gửi đi; `heldMap`, `isHeld`), `statement.js` (`ROW_SIGN` gồm `held_in` / `held_out`, khớp `SIGN` trong `web/public/share.html`), `partydel.js`; kiểm thử trong `tests/held.test.js` và kịch bản “Tài khoản người khác giữ hộ” trong `tests/ui/smoke.py`.
 

@@ -45,9 +45,13 @@ export function TxRow({ tx: t, onClick, showDate = false }) {
   const a = t.accountId && store.byId('accounts', t.accountId);
   const to = t.toAccountId && store.byId('accounts', t.toAccountId);
   const p = t.partyId && store.byId('parties', t.partyId);
+  const pa = t.partyAccountId && store.byId('accounts', t.partyAccountId);
+  // Vay nợ có tài khoản người kia: hiện chiều tiền, ví dụ "Ozon (Anh Hiển) → Alpha".
+  const inflow = t.kind === 'repay_in' || t.kind === 'borrow';
+  const flow = pa ? (inflow ? `${accLabel(pa)} → ${a ? accLabel(a) : '?'}` : `${a ? accLabel(a) : '?'} → ${accLabel(pa)}`) : null;
   const sub = [
     showDate ? fmtDate(t.date) : null,
-    t.kind === 'transfer' ? `${a ? accLabel(a) : '?'} → ${to ? accLabel(to) : '?'}` : a ? accLabel(a) : null,
+    t.kind === 'transfer' ? `${a ? accLabel(a) : '?'} → ${to ? accLabel(to) : '?'}` : flow || (a ? accLabel(a) : null),
     c && t.note ? c.name : null,
     p && (t.note || c) ? p.name : null,
   ].filter(Boolean).join(' · ');

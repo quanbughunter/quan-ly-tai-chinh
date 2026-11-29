@@ -15,7 +15,7 @@ import { roundTo } from './money.js';
 export function partyUsage(partyId, { txs = [], deals = [], accounts = [] } = {}) {
   const heldAccounts = accounts.filter((a) => a.holderId === partyId);
   const heldIds = new Set(heldAccounts.map((a) => a.id));
-  const myTxs = txs.filter((t) => t.partyId === partyId || heldIds.has(t.accountId) || heldIds.has(t.toAccountId));
+  const myTxs = txs.filter((t) => t.partyId === partyId || heldIds.has(t.accountId) || heldIds.has(t.toAccountId) || heldIds.has(t.partyAccountId));
   const myDeals = deals.filter((d) => d.partyId === partyId);
   const acc = {};
   for (const r of debtRows(txs, accounts)) {

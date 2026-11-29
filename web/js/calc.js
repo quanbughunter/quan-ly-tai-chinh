@@ -19,21 +19,31 @@ export function accAmount(tx) {
   return Number(tx.amount) || 0;
 }
 
-/** Các thay đổi số dư [accountId, delta] của một giao dịch. */
+/**
+ * Các thay đổi số dư [accountId, delta] của một giao dịch.
+ * Vay nợ có thể ghi thêm `partyAccountId`: tài khoản của chính người đó (người đó giữ hộ, xem holderId) ở đầu bên kia,
+ * cùng tiền tệ với khoản nợ. Ví dụ anh Hiển trả nợ từ Ozon của anh ấy vào Alpha của mình: Alpha +, Ozon −.
+ */
 export function accountEffects(tx) {
   const a = Number(tx.amount) || 0;
   const s = accAmount(tx);
   const out = [];
   switch (tx.kind) {
     case 'income':
+      if (tx.accountId) out.push([tx.accountId, s]);
+      break;
     case 'repay_in':
     case 'borrow':
       if (tx.accountId) out.push([tx.accountId, s]);
+      if (tx.partyAccountId) out.push([tx.partyAccountId, -a]); // tiền đi ra từ tài khoản người kia
       break;
     case 'expense':
+      if (tx.accountId) out.push([tx.accountId, -s]);
+      break;
     case 'lend':
     case 'repay_out':
       if (tx.accountId) out.push([tx.accountId, -s]);
+      if (tx.partyAccountId) out.push([tx.partyAccountId, a]); // tiền đi vào tài khoản người kia
       break;
     case 'transfer':
       if (tx.accountId) out.push([tx.accountId, -a]);
@@ -84,17 +94,25 @@ export const HELD_SIGN = { held_in: 1, held_out: -1 };
  * Mỗi dòng: { t, partyId, currency, amount (có dấu: dương = người đó nợ mình thêm), kind, accountId? }.
  *  - Vay nợ (lend / repay_in / borrow / repay_out) có partyId: theo DEBT_SIGN, kind giữ nguyên.
  *  - Tiền vào / ra tài khoản người khác giữ hộ: kind 'held_in' / 'held_out', tiền tệ của tài khoản.
+ *  - Vay nợ có partyAccountId (tài khoản của chính người đó ở đầu bên kia): số nợ đổi đúng một lần theo DEBT_SIGN;
+ *    tiền ra / vào tài khoản đó chỉ là mặt kia của cùng khoản tiền nên KHÔNG cộng thêm vào nợ (không trừ hai lần).
+ *    Dòng nợ khi đó mang `accountId` = tài khoản người kia để bảng gửi đi ghi kèm tên tài khoản.
  */
 export function debtRows(txs, accounts = []) {
   const held = heldMap(accounts);
   const out = [];
   for (const t of txs || []) {
     const s = DEBT_SIGN[t.kind];
-    if (s && t.partyId) out.push({ t, partyId: t.partyId, currency: t.currency || 'VND', amount: s * (Number(t.amount) || 0), kind: t.kind });
+    const mirror = s && t.partyId && t.partyAccountId && (held.get(t.partyAccountId) || {}).partyId === t.partyId ? t.partyAccountId : '';
+    if (s && t.partyId) {
+      const row = { t, partyId: t.partyId, currency: t.currency || 'VND', amount: s * (Number(t.amount) || 0), kind: t.kind };
+      if (mirror) row.accountId = mirror;
+      out.push(row);
+    }
     if (!held.size) continue;
     for (const [id, d] of accountEffects(t)) {
       const h = held.get(id);
-      if (h && d) out.push({ t, partyId: h.partyId, currency: h.currency, amount: d, kind: d > 0 ? 'held_in' : 'held_out', accountId: id });
+      if (h && d && id !== mirror) out.push({ t, partyId: h.partyId, currency: h.currency, amount: d, kind: d > 0 ? 'held_in' : 'held_out', accountId: id });
     }
   }
   return out;
@@ -246,7 +264,7 @@ export function filterTxs(txs, f = {}) {
   return txs.filter((t) => {
     if (f.from && t.date < f.from) return false;
     if (f.to && t.date > f.to) return false;
-    if (f.accountId && t.accountId !== f.accountId && t.toAccountId !== f.accountId) return false;
+    if (f.accountId && t.accountId !== f.accountId && t.toAccountId !== f.accountId && t.partyAccountId !== f.accountId) return false;
     if (f.categoryId && t.categoryId !== f.categoryId) return false;
     if (f.partyId && t.partyId !== f.partyId) return false;
     if (f.kind && t.kind !== f.kind) return false;

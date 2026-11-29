@@ -68,6 +68,8 @@ function initialState(init, t, defAcc) {
     currency: t ? t.currency : (accById(defAcc) || {}).currency || 'VND',
     accountAmount: t ? str(t.accountAmount) : '',
     partyId: t ? t.partyId || '' : init.partyId || '',
+    // Vay nợ: tài khoản của chính người đó ở đầu bên kia (ví dụ anh Hiển trả từ Ozon của anh ấy). Không bắt buộc.
+    partyAccountId: t ? t.partyAccountId || '' : init.partyAccountId || '',
     categoryId: t ? t.categoryId || '' : '',
     note: t ? t.note || '' : '',
     // Chia khoản chi cho người trong Vay nợ (chỉ khi thêm mới khoản chi).
@@ -75,6 +77,22 @@ function initialState(init, t, defAcc) {
     // Khoản thu danh mục «Học bổng» ghi vào mục Học bổng MIIGAiK. Sửa khoản thu cũ ở thẻ không phải ₽ thì mặc định tắt để vẫn lưu được.
     sch: { on: t ? isReceivingAccount(accById(t.accountId)) : true, month: '', availableDate: '' },
   };
+}
+
+/** Vay nợ có tài khoản người kia: tiền đi từ đâu sang đâu và nợ đổi thế nào (đổi đúng một lần). */
+function mirrorNote(kind, name, mine, theirs, amt, cur) {
+  const v = amt > 0 ? fmtMoney(amt, cur) : 'số tiền';
+  const inflow = kind === 'repay_in' || kind === 'borrow';
+  const flow = inflow
+    ? `${theirs} −${v} → ${mine ? `${mine} +${v}` : 'bạn nhận'}`
+    : `${mine ? `${mine} −${v}` : 'bạn chuyển'} → ${theirs} +${v}`;
+  const debt = {
+    lend: `${name} nợ bạn thêm ${v}`,
+    repay_in: `${name} bớt nợ bạn ${v}`,
+    borrow: `bạn nợ ${name} thêm ${v}`,
+    repay_out: `bạn bớt nợ ${name} ${v}`,
+  }[kind];
+  return `${flow}. ${debt.charAt(0).toUpperCase()}${debt.slice(1)}.`;
 }
 
 /** Dòng giải thích khi chọn tài khoản người khác giữ hộ. */
@@ -104,6 +122,16 @@ function TxForm({ init }) {
   const cur = isDebt ? st.currency : a ? a.currency : st.currency;
   const cross = isDebt && !!a && a.currency !== cur; // khoản nợ khác tiền tệ với tài khoản
   const outflow = st.debtKind === 'lend' || st.debtKind === 'repay_out';
+  // Tài khoản của người kia (người đó giữ, cùng tiền tệ với khoản nợ). Không còn khớp người / tiền tệ thì bỏ qua.
+  const partyName = isDebt && st.partyId ? nameOf(st.partyId) : '';
+  const pa = accById(st.partyAccountId);
+  const paOk = !!(isDebt && pa && pa.holderId === st.partyId && pa.currency === cur);
+  const paOptions = isDebt && st.partyId
+    ? [{ value: '', label: '— Không ghi —' }, ...store.all('accounts')
+      .filter((x) => x.holderId === st.partyId && !x.archived && x.currency === cur)
+      .sort((x, y) => x.name.localeCompare(y.name, 'vi'))
+      .map((x) => ({ value: x.id, label: `${x.name} · ${x.currency}` }))]
+    : [];
   const canShare = !t && group === 'expense';
   const shareOn = canShare && st.debt.mode !== 'none';
   // Trừ nợ, hoặc cộng nợ mà không tính phần của mình: không còn khoản chi nào để phân loại.
@@ -184,6 +212,7 @@ function TxForm({ init }) {
     }
     if (group === 'expense' || group === 'income') doc.categoryId = st.categoryId || '';
     if (isDebt) doc.partyId = st.partyId;
+    if (isDebt && paOk) doc.partyAccountId = pa.id;
     if (group === 'transfer') {
       if (!to) return toast('Chọn tài khoản nhận.', 'error');
       if (to.id === a.id) return toast('Tài khoản nhận phải khác tài khoản gửi.', 'error');
@@ -262,7 +291,7 @@ function TxForm({ init }) {
 
         <FieldRow>
           <Field label={schOn ? 'Ngày thực nhận' : 'Ngày'}><Input type="date" value={st.date} onChange={(e) => patch({ date: e.target.value })} /></Field>
-          <Field label={group === 'transfer' ? 'Từ tài khoản' : 'Tài khoản'}>
+          <Field label={group === 'transfer' ? 'Từ tài khoản' : isDebt ? (outflow ? 'Tài khoản của bạn (chuyển đi)' : 'Tài khoản của bạn (nhận tiền)') : 'Tài khoản'}>
             <SelectWithAdd
               options={accountOptions({ none: canNone ? NO_ACCOUNT_LABEL : null, held: heldOk })}
               value={st.accountId}
@@ -307,6 +336,26 @@ function TxForm({ init }) {
           >
             <Select options={currencyOptions} value={st.currency} onChange={(v) => setSt((s) => ({ ...s, currency: v, debt: v === s.currency ? s.debt : resetShares(s.debt) }))} />
           </Field>
+        ) : null}
+
+        {isDebt && st.partyId ? (
+          <div className="grid gap-1.5" data-testid="party-account">
+            <Field label={outflow ? `Vào tài khoản của ${partyName}` : `${partyName} chuyển từ tài khoản`}>
+              <SelectWithAdd
+                options={paOptions}
+                value={paOk ? st.partyAccountId : ''}
+                onChange={(v) => patch({ partyAccountId: v })}
+                placeholder="— Không ghi —"
+                addLabel={`Tài khoản mới của ${partyName}`}
+                onAdd={() => openAccountForm(null, { holderId: st.partyId, currency: cur, onSaved: (d) => patch({ partyAccountId: d.id }) })}
+              />
+            </Field>
+            <InfoNote tone={paOk ? 'primary' : 'muted'}>
+              {paOk
+                ? mirrorNote(st.debtKind, partyName, a ? a.name : '', pa.name, amtNum, cur)
+                : `Không bắt buộc. Chọn tài khoản ${partyName} dùng để ${outflow ? 'nhận' : 'chuyển'} thì số dư tài khoản đó cũng đổi theo (danh sách chỉ có tài khoản ${cur}).`}
+            </InfoNote>
+          </div>
         ) : null}
 
         <Field label={`${amtLabel}${cur && (a || isDebt || noAcc) ? ` (${cur})` : ''}`} hint="Gõ được: 25k, 1,5tr, 5tr2, 3tr+500k, 45k*3, 450k/3 — hoặc bấm nút máy tính bên phải ô.">
