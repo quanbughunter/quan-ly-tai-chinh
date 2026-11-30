@@ -1,10 +1,10 @@
-import { ArrowLeftRight, HandCoins, MinusCircle, PenLine, PlusCircle } from 'lucide-react';
+import { ArrowLeftRight, BadgeDollarSign, HandCoins, MinusCircle, PenLine, PlusCircle } from 'lucide-react';
 import { openDialog } from '@/lib/dialogs.jsx';
 import { store } from '@/lib/store-hooks.js';
 import { Modal } from '@/components/ui/modal.jsx';
 import { IconBubble } from '@/components/row.jsx';
 import { useDialog } from '@/lib/dialogs.jsx';
-import { openTxForm, openQuickAdd } from '@/forms/index.js';
+import { openTxForm, openQuickAdd, openSellForm } from '@/forms/index.js';
 
 function MenuItem({ icon: Icon, tone, title, sub, onPick }) {
   return (
@@ -27,6 +27,7 @@ function AddMenu() {
         <MenuItem icon={MinusCircle} tone="expense" title="Khoản chi" sub="Ghi một khoản chi tiêu" onPick={go(() => openTxForm({ group: 'expense' }))} />
         <MenuItem icon={PlusCircle} tone="income" title="Khoản thu" sub="Lương, học bổng, tiền làm thêm… (có thể gửi bố)" onPick={go(() => openQuickAdd('', { income: true }))} />
         <MenuItem icon={PenLine} tone="primary" title="Nhập nhanh nhiều khoản" sub="Ví dụ: cafe 25k, ăn trưa 45k, +lương 10tr" onPick={go(() => openQuickAdd(''))} />
+        <MenuItem icon={BadgeDollarSign} tone="income" title="Bán USDT" sub="USDT từ ví → tiền vào thẻ của bạn hoặc của người khác" onPick={go(() => openSellForm())} />
         <MenuItem icon={ArrowLeftRight} tone="primary" title="Chuyển / đổi tiền" sub="Giữa hai tài khoản, kể cả khác tiền tệ" onPick={go(() => openTxForm({ group: 'transfer' }))} />
         <MenuItem icon={HandCoins} tone="warning" title="Vay nợ" sub="Cho vay, nhận trả, đi vay, trả nợ" onPick={go(() => openTxForm({ group: 'debt' }))} />
       </div>

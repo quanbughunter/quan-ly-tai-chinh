@@ -5,6 +5,7 @@ import { fmtDate } from '@logic/dates.js';
 import { accAmount } from '@logic/calc.js';
 import { money } from '@/lib/format.js';
 import { accLabel } from '@/lib/options.js';
+import { isSell } from '@logic/sell.js';
 import { cn } from '@/lib/cn.js';
 import { Row } from './row.jsx';
 
@@ -30,6 +31,7 @@ export function signedAmount(t) {
 }
 
 export function txTitle(t) {
+  if (isSell(t)) return t.note ? `Bán USDT · ${t.note}` : `Bán ${money(t.amount, t.currency)}`;
   if (t.note) return t.note;
   const c = t.categoryId && store.byId('categories', t.categoryId);
   if (c) return c.name;
@@ -52,6 +54,7 @@ export function TxRow({ tx: t, onClick, showDate = false }) {
   const sub = [
     showDate ? fmtDate(t.date) : null,
     t.kind === 'transfer' ? `${a ? accLabel(a) : '?'} → ${to ? accLabel(to) : '?'}` : flow || (a ? accLabel(a) : null),
+    isSell(t) && t.rate ? `giá ${String(+Number(t.rate).toFixed(4)).replace('.', ',')}` : null,
     c && t.note ? c.name : null,
     p && (t.note || c) ? p.name : null,
   ].filter(Boolean).join(' · ');

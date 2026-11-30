@@ -18,6 +18,7 @@ import { CalcPad } from '@/components/ui/calc-pad.jsx';
 import { MoneyInput } from '@/components/ui/money-input.jsx';
 import { InfoNote, SelectWithAdd } from '@/components/forms/pickers.jsx';
 import { openAccountForm } from './account-form.jsx';
+import { openSellForm } from './sell-form.jsx';
 import { QuickItem, QuickErrorRow } from '@/components/forms/quick-item.jsx';
 import { buildItems, catByName, homeKey, settleItem, schEntryOf, schProblemOf, SHARE_PEOPLE_KEY } from '@/components/forms/quick-helpers.js';
 import { saveScholarshipEntry } from '@logic/scholarship.js';
@@ -118,6 +119,12 @@ function QuickAdd({ initialText, income }) {
       )}
     >
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+        {income ? (
+          <button type="button" data-testid="qa-sell" onClick={() => { close(); openSellForm(); }} className="flex items-center justify-between gap-3 rounded-2xl border border-dashed px-3.5 py-2.5 text-left text-[13px] hover:bg-muted">
+            <span><strong className="font-semibold">Bán USDT?</strong> <span className="text-muted-foreground">Lấy USDT từ ví, tiền vào thẻ của bạn hoặc của người khác.</span></span>
+            <span className="shrink-0 font-semibold text-primary">Mở →</span>
+          </button>
+        ) : null}
         <Field
           label={<span className="block leading-snug">{income ? 'Gõ các khoản thu, ngăn bằng dấu phẩy, chấm phẩy hoặc xuống dòng' : 'Gõ nhiều khoản, ngăn bằng dấu phẩy, chấm phẩy hoặc xuống dòng'}</span>}
           hint={income

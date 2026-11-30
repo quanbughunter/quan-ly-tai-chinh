@@ -15,3 +15,4 @@ import './calcpad.test.js';
 import './statement.test.js';
 import './appinfo.test.js';
 import './held.test.js';
+import './sell.test.js';

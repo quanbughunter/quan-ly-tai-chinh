@@ -103,6 +103,15 @@ Khoản nợ và tài khoản **không bắt buộc cùng tiền tệ**. Trong f
 
 Công nợ tính riêng theo **từng người × từng tiền tệ**, nên một người vừa nợ USD vừa nợ VND không còn bị nhập chung cột.
 
+### Bán USDT (ví Bybit → thẻ của mình hoặc thẻ người khác)
+
+Ví Bybit là tài khoản loại **Crypto**, tiền tệ **USDT**. Bán USDT mở từ nút **+ → Bán USDT**, từ hộp **Thêm khoản thu** (dòng “Bán USDT?”) hoặc tab **Thu** của form giao dịch. Form hỏi: ví bán, số USDT, tỉ giá bán (₽ hoặc ₫ / USDT, theo tiền tệ tài khoản nhận), tài khoản nhận (của mình hoặc người khác giữ hộ); số nhận được = USDT × tỉ giá, làm tròn theo tiền nhận.
+
+- Lưu là **một giao dịch chuyển / đổi tiền** (`kind: 'transfer'`, `sub: 'sell_usdt'`, `amount` USDT, `toAmount` tiền nhận, `rate`). Vì là đổi tiền nên **không** tính vào thu chi trong kỳ.
+- Tiền vào tài khoản người khác giữ hộ → người đó nợ mình thêm (quy tắc chung của tài khoản giữ hộ, không có gì riêng).
+- Bấm vào dòng bán USDT trong danh sách thì mở lại đúng form này để sửa / xóa. Không tự chọn sẵn tài khoản người khác; nhớ ví, tài khoản nhận (của mình) và tỉ giá lần trước theo từng tiền tệ.
+- Logic: `web/js/sell.js` (`sellReceived`, `sellProblem`, `buildSellDoc`, `isSell`); form `web/src/forms/sell-form.jsx`; test `tests/sell.test.js` và kịch bản “Bán USDT” trong `tests/ui/smoke.py`.
+
 ### Tài khoản người khác giữ hộ (khách đổi tiền chuyển rúp vào Sber của anh Nam)
 
 Tài khoản ngân hàng của người khác mà tiền của mình đôi khi chuyển vào. Lưu như mọi tài khoản, thêm trường `holderId` = người giữ (trong Vay nợ). Quy tắc duy nhất:

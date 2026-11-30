@@ -25,16 +25,16 @@ const OWNERS = [
 /**
  * Thêm / sửa tài khoản. Tài khoản "người khác giữ hộ" (holderId): tài khoản ngân hàng của người khác mà tiền của
  * mình đôi khi chuyển vào (ví dụ khách đổi tiền chuyển vào Sber của anh Nam). Tiền vào = người đó nợ mình thêm.
- * @param {{ allowHeld?: boolean, holderId?: string, currency?: string }} opts  allowHeld: cho chọn "Người khác giữ hộ"; holderId: chọn sẵn người giữ; currency: tiền tệ chọn sẵn
+ * @param {{ allowHeld?: boolean, holderId?: string, currency?: string, kind?: string }} opts  allowHeld: cho chọn "Người khác giữ hộ"; holderId: chọn sẵn người giữ; currency / kind: chọn sẵn tiền tệ / loại
  */
-function AccountForm({ account: a, onSaved, allowHeld = false, holderId: presetHolder = '', currency: presetCurrency = '' }) {
+function AccountForm({ account: a, onSaved, allowHeld = false, holderId: presetHolder = '', currency: presetCurrency = '', kind: presetKind = '' }) {
   const { close } = useDialog();
   const used = a ? store.all('txs').some((t) => t.accountId === a.id || t.toAccountId === a.id || t.partyAccountId === a.id) : false;
   const [st, setSt] = useState(() => {
     const held = a ? !!a.holderId : !!presetHolder;
     return {
       owner: held ? 'other' : 'me', holderId: a ? a.holderId || '' : presetHolder,
-      name: a ? a.name : '', kind: a ? a.kind : 'bank', currency: a ? a.currency : presetCurrency || (held ? 'RUB' : 'VND'),
+      name: a ? a.name : '', kind: a ? a.kind : presetKind || 'bank', currency: a ? a.currency : presetCurrency || (held ? 'RUB' : 'VND'),
       networth: a ? a.networth !== false : true, archived: a ? !!a.archived : false,
       opening: a && a.opening ? String(a.opening) : '',
     };
@@ -128,6 +128,6 @@ function AccountForm({ account: a, onSaved, allowHeld = false, holderId: presetH
   );
 }
 
-export function openAccountForm(account = null, { onSaved, allowHeld = false, holderId = '', currency = '' } = {}) {
-  return openDialog(() => <AccountForm account={account} onSaved={onSaved} allowHeld={allowHeld} holderId={holderId} currency={currency} />);
+export function openAccountForm(account = null, { onSaved, allowHeld = false, holderId = '', currency = '', kind = '' } = {}) {
+  return openDialog(() => <AccountForm account={account} onSaved={onSaved} allowHeld={allowHeld} holderId={holderId} currency={currency} kind={kind} />);
 }

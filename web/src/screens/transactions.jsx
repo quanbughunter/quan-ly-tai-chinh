@@ -2,9 +2,10 @@ import { useMemo, useRef } from 'react';
 import { Plus } from 'lucide-react';
 import { store, useStore } from '@/lib/store-hooks.js';
 import { money } from '@/lib/format.js';
-import { accountOptions, categoryOptions } from '@/lib/options.js';
-import { filterTxs, groupByDate, toBase } from '@logic/calc.js';
-import { todayStr, addMonths, monthRange } from '@logic/dates.js';
+import { accountOptions, categoryOptions, accLabel } from '@/lib/options.js';
+import { accountBalances, filterTxs, groupByDate, toBase } from '@logic/calc.js';
+import { todayStr, addMonths, monthRange, monthLabel, fmtDate } from '@logic/dates.js';
+import { cn } from '@/lib/cn.js';
 import { TX_KINDS } from '@logic/model.js';
 import { openTxForm } from '@/forms/index.js';
 import { PageHeader } from '@/components/page-header.jsx';
@@ -36,18 +37,37 @@ export default function Transactions({ params = {} }) {
   }
   const rates = store.settings().rates;
 
+  // Đang xem một tài khoản: Thu / Chi tính bằng tiền của tài khoản đó (không quy ra đồng) và hiện số dư.
+  const acct = F.accountId ? store.byId('accounts', F.accountId) : null;
+  const cur = acct ? acct.currency : 'VND';
+  const fmtTile = (v, o = {}) => money(v, cur, { compact: cur === 'VND', ...o });
+
   const { items, inc, exp, groups } = useMemo(() => {
     const range = F.all ? {} : monthRange(F.month);
     const list = filterTxs(store.all('txs'), { ...range, accountId: F.accountId, categoryId: F.categoryId, kind: F.kind, q: F.q });
     let i = 0;
     let e = 0;
     for (const t of list) {
-      const v = toBase(t.amount, t.currency, rates) ?? 0;
+      const v = acct ? (t.currency === acct.currency ? Number(t.amount) || 0 : 0) : toBase(t.amount, t.currency, rates) ?? 0;
       if (t.kind === 'income') i += v;
       else if (t.kind === 'expense') e += v;
     }
     return { items: list, inc: i, exp: e, groups: groupByDate(list, rates) };
   }, [ver, F.month, F.all, F.accountId, F.categoryId, F.kind, F.q]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Số dư của tài khoản đang lọc: hiện tại (mọi giao dịch) và cuối tháng đang xem nếu tháng đó đã qua.
+  const bal = useMemo(() => {
+    if (!acct) return null;
+    const accounts = store.all('accounts');
+    const txs = store.all('txs');
+    const now = accountBalances(accounts, txs).get(acct.id) || 0;
+    let end = null;
+    if (!F.all) {
+      const { to } = monthRange(F.month);
+      if (to < todayStr()) end = accountBalances(accounts, txs.filter((t) => t.date <= to)).get(acct.id) || 0;
+    }
+    return { now, end };
+  }, [ver, F.accountId, F.month, F.all]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="grid grid-cols-1 gap-4">
@@ -62,10 +82,23 @@ export default function Transactions({ params = {} }) {
         <div className="col-span-2 lg:col-span-1"><Select aria-label="Loại giao dịch" options={kindOptions} value={F.kind} onChange={(v) => set({ kind: v })} /></div>
       </div>
 
+      {acct && bal ? (
+        <div data-testid="acct-balance" className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1.5 rounded-2xl border bg-card px-4 py-3.5 sm:px-5">
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-muted-foreground">{`Số dư hiện tại · ${fmtDate(todayStr())}`}</div>
+            <div className="truncate text-[15px] font-semibold">{`${accLabel(acct)} · ${acct.currency}`}</div>
+          </div>
+          <div className="ml-auto text-right">
+            <div className={cn('tnum text-2xl font-extrabold leading-tight tracking-tight', bal.now < 0 && 'text-expense')}>{money(bal.now, acct.currency)}</div>
+            {bal.end != null ? <div className="tnum text-xs text-muted-foreground">{`Cuối ${monthLabel(F.month).toLowerCase()}: ${money(bal.end, acct.currency)}`}</div> : null}
+          </div>
+        </div>
+      ) : null}
+
       <StatGrid>
-        <StatTile label="Thu" tone="pos">{money(inc, 'VND', { compact: true })}</StatTile>
-        <StatTile label="Chi" tone="neg">{money(exp, 'VND', { compact: true })}</StatTile>
-        <StatTile label="Chênh" tone={inc - exp >= 0 ? 'pos' : 'neg'}>{money(inc - exp, 'VND', { compact: true, sign: true })}</StatTile>
+        <StatTile label="Thu" tone="pos">{fmtTile(inc)}</StatTile>
+        <StatTile label="Chi" tone="neg">{fmtTile(exp)}</StatTile>
+        <StatTile label="Chênh" tone={inc - exp >= 0 ? 'pos' : 'neg'}>{fmtTile(inc - exp, { sign: true })}</StatTile>
       </StatGrid>
 
       {!items.length ? (

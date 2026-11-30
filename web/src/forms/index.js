@@ -2,6 +2,7 @@
 export { openTxForm } from './tx-form.jsx';
 export { openQuickAdd } from './quick-add.jsx';
 export { openAccountForm } from './account-form.jsx';
+export { openSellForm } from './sell-form.jsx';
 export { openReconcile } from './reconcile-form.jsx';
 export { openPartyForm } from './party-form.jsx';
 export { openShareStatement } from './share-statement.jsx';

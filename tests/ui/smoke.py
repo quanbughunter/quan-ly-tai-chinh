@@ -7,7 +7,7 @@ Cách chạy (từ thư mục dự án):
 Bản dựng --mode test lộ window.__qltc = { store, seedDemo, forms, openDialog } để kịch bản gọi trực tiếp.
 Chặn config.js để app vào chế độ thử (dữ liệu trong trình duyệt), nên không đụng tới Supabase thật.
 """
-import asyncio, datetime, json, sys
+import asyncio, datetime, json, re, sys
 from playwright.async_api import async_playwright
 
 URL = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:8140/'
@@ -749,9 +749,56 @@ async def main():
         view = await pg.locator('#view').inner_text()
         check('sau khi trả: còn +5.000 ₽ (không trừ hai lần), Sber còn 5.000 ₽', '+5.000' in view and '5.000 ₽' in await pg.get_by_test_id('held-box').inner_text(), view[:200])
         check('lịch sử ghi chiều tiền "Sber (Anh Nam Test) → …"', 'Sber (Anh Nam Test) →' in view)
+        # Bán USDT: 100 USDT giá 80 vào Sber của anh Nam → anh Nam nợ thêm 8.000 ₽ (còn 13.000 ₽)
+        await pg.get_by_label('Thêm giao dịch').first.click()
+        await pg.wait_for_timeout(500)
+        await pg.get_by_text('Bán USDT', exact=True).first.click()
+        await pg.wait_for_timeout(600)
+        d = pg.locator('[role=dialog]').last
+        check('menu + → Bán USDT mở form bán, chọn sẵn ví USDT', await d.get_by_test_id('sell-form').count() == 1 and 'Ví USDT' in await d.inner_text())
+        money_inputs = d.locator('div.relative:has([data-testid=calc-toggle]) input')
+        await money_inputs.nth(0).fill('100')
+        await money_inputs.nth(1).fill('80')
+        tobox = d.locator('div[data-slot=field]', has_text='Tiền vào tài khoản').first
+        await tobox.locator('button, [role=combobox]').first.click()
+        await pg.wait_for_timeout(300)
+        await pg.get_by_role('option', name='Sber · RUB — Anh Nam Test giữ hộ').first.click()
+        await pg.wait_for_timeout(300)
+        summ = await d.get_by_test_id('sell-summary').inner_text()
+        check('Bán USDT: nhận được 8.000 ₽, ghi "Ví USDT −100 USDT → Sber (Anh Nam Test) +8.000 ₽"', '8.000' in summ and 'Sber (Anh Nam Test)' in summ, summ)
+        check('Bán USDT vào thẻ người khác: hiện dòng "nợ bạn thêm"', await d.get_by_test_id('held-note').count() == 1 and 'nợ bạn thêm' in await d.get_by_test_id('held-note').inner_text())
+        await d.screenshot(path=SHOT_DIR + 'sell_form.png')
+        await d.get_by_role('button', name='Lưu').last.click()
+        await pg.wait_for_timeout(600)
+        sold = await pg.evaluate("window.__qltc.store.all('txs').find(t => t.sub === 'sell_usdt')")
+        check('lưu: chuyển / đổi USDT → Sber, toAmount 8.000, tỉ giá 80', bool(sold) and sold['kind'] == 'transfer' and sold['currency'] == 'USDT' and sold['amount'] == 100 and sold['toAmount'] == 8000 and sold['toAccountId'] == acc['id'] and sold['rate'] == 80, sold)
+        await goto(pg, 'debts/' + party['id'])
+        await pg.wait_for_timeout(300)
+        check('Vay nợ: Anh Nam Test giờ nợ +13.000 ₽', '+13.000' in await pg.locator('#view').inner_text())
+        await goto(pg, 'tx')
+        await pg.wait_for_timeout(300)
+        check('danh sách giao dịch có dòng "Bán 100 USDT" kèm giá', 'Bán 100' in await pg.locator('#view').inner_text() and 'giá 80' in await pg.locator('#view').inner_text())
+        await pg.get_by_label('Thêm giao dịch').first.click()
+        await pg.wait_for_timeout(500)
+        await pg.get_by_text('Khoản thu', exact=True).first.click()
+        await pg.wait_for_timeout(600)
+        check('Thêm khoản thu có lối "Bán USDT?"', await pg.locator('[role=dialog]').last.get_by_test_id('qa-sell').count() == 1)
+        await pg.keyboard.press('Escape')
+        await pg.wait_for_timeout(300)
         # Tài khoản: mục riêng, không cộng vào tổng RUB của mình
         await goto(pg, 'accounts')
         check('màn Tài khoản: mục "Người khác giữ hộ" có Sber · Anh Nam Test', await pg.get_by_test_id('held-accounts').count() == 1 and 'Anh Nam Test giữ hộ' in await pg.get_by_test_id('held-accounts').inner_text())
+        # Bấm một tài khoản → sang Giao dịch đã lọc: có ô số dư hiện tại, Thu / Chi tính bằng ₽
+        acc_row_text = await pg.locator(f'a[href="#/tx?account={my_rub["id"]}"]').first.locator('xpath=ancestor::*[contains(., "₽")][1]').inner_text()
+        await pg.locator(f'a[href="#/tx?account={my_rub["id"]}"]').first.click()
+        await pg.wait_for_timeout(700)
+        ab = pg.get_by_test_id('acct-balance')
+        ab_text = await ab.inner_text() if await ab.count() else ''
+        bal_txt = re.search(r'-?[\d.]+(?:,\d+)? ₽', acc_row_text)
+        check('Giao dịch lọc theo tài khoản: có ô "Số dư hiện tại" đúng bằng số ở màn Tài khoản', 'Số dư hiện tại' in ab_text and my_rub['name'] in ab_text and bool(bal_txt) and bal_txt.group(0) in ab_text, (acc_row_text, ab_text))
+        thu = await pg.evaluate("(() => { const d = [...document.querySelectorAll('#view div')].find(x => x.textContent.trim() === 'Thu' && x.nextElementSibling); return d ? d.nextElementSibling.textContent : ''; })()")
+        check('Thu / Chi tính bằng tiền của tài khoản (₽)', '₽' in thu, thu)
+        await pg.locator('#view').screenshot(path=SHOT_DIR + 'acct_balance.png')
         # Đổi sang Vay nợ trong form: không còn chọn được tài khoản giữ hộ
         await pg.evaluate("window.__qltc.forms.openTxForm({ group: 'income', accountId: %s })" % repr(acc['id']).replace("'", '"'))
         await pg.wait_for_timeout(500)

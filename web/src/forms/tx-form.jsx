@@ -30,6 +30,8 @@ import { DEBT_KINDS, NO_ACCOUNT_LABEL, NO_ACCOUNT_NOTE } from './constants.js';
 import { openAccountForm } from './account-form.jsx';
 import { openPartyForm } from './party-form.jsx';
 import { openDealTxNotice, openScholarshipTxNotice } from './notices.jsx';
+import { openSellForm } from './sell-form.jsx';
+import { isSell } from '@logic/sell.js';
 
 const GROUPS = [
   { value: 'expense', label: 'Chi' },
@@ -278,6 +280,13 @@ function TxForm({ init }) {
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
         <Segmented options={GROUPS} value={group} onChange={setGroup} aria-label="Loại giao dịch" className="[&_button]:px-2 [&_button]:text-[12.5px] sm:[&_button]:px-3 sm:[&_button]:text-[13px]" />
 
+        {group === 'income' && !t ? (
+          <button type="button" data-testid="tx-sell" onClick={() => { close(); openSellForm(); }} className="-mt-1 flex items-center justify-between gap-3 rounded-2xl border border-dashed px-3.5 py-2.5 text-left text-[13px] hover:bg-muted">
+            <span><strong className="font-semibold">Bán USDT?</strong> <span className="text-muted-foreground">Lấy USDT từ ví, tiền vào thẻ của bạn hoặc của người khác.</span></span>
+            <span className="shrink-0 font-semibold text-primary">Mở →</span>
+          </button>
+        ) : null}
+
         {isDebt ? (
           <>
             <Field label="Loại">
@@ -407,6 +416,7 @@ export function openTxForm(init = {}) {
   const t = init.tx || null;
   if (t && t.dealId) return openDealTxNotice(t);
   if (t && t.scholarshipId) return openScholarshipTxNotice(t);
+  if (isSell(t)) return openSellForm({ tx: t }); // lệnh bán USDT có form riêng
   if (!store.all('accounts').length && (init.group === 'transfer' || init.group === 'adjust')) {
     // Chuyển / điều chỉnh cần tài khoản: mở form tạo tài khoản ngay, lưu xong quay lại form giao dịch.
     toast('Chưa có tài khoản nào — tạo tài khoản đầu tiên nhé.');
