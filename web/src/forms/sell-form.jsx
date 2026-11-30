@@ -4,7 +4,7 @@ import { store } from '@/lib/store-hooks.js';
 import { todayStr } from '@logic/dates.js';
 import { fmtMoney } from '@logic/money.js';
 import { accountBalances } from '@logic/calc.js';
-import { SELL_FROM, sellReceived, sellProblem, buildSellDoc } from '@logic/sell.js';
+import { SELL_FROM, sellUsdt, sellProblem, buildSellDoc } from '@logic/sell.js';
 import { openDialog, useDialog, confirmBox } from '@/lib/dialogs.jsx';
 import { toast } from '@/lib/toast.js';
 import { errMsg } from '@/lib/format.js';
@@ -20,6 +20,7 @@ import { openAccountForm } from './account-form.jsx';
 
 // Bán USDT: USDT ra khỏi ví (Bybit…), tiền vào thẻ của mình hoặc thẻ người khác giữ hộ (người đó nợ mình thêm).
 // Lưu là giao dịch chuyển / đổi tiền (web/js/sell.js), không tính vào thu chi.
+// Cách nhập: tỉ giá + số tiền đã nhận → số USDT cần bán tự chia ra (người mua hay chuyển rúp trước). Ô USDT vẫn sửa tay được.
 
 const LAST_WALLET = 'qltc:sellWallet';
 const LAST_TO = 'qltc:sellTo';
@@ -51,6 +52,7 @@ function SellForm({ tx: t, init = {} }) {
       date: t ? t.date : init.date || todayStr(),
       walletId: t ? t.accountId : init.walletId || pickWallet(),
       usdt: t ? String(t.amount) : '',
+      received: t && t.toAmount != null ? String(t.toAmount) : '',
       rate: t ? String(t.rate || (t.amount ? Math.round((t.toAmount / t.amount) * 1e4) / 1e4 : '')) : lsGet(rateKey(toCur)) || '',
       toId,
       note: t ? t.note || '' : '',
@@ -63,26 +65,35 @@ function SellForm({ tx: t, init = {} }) {
   const toCur = to ? to.currency : 'RUB';
   const usdt = readAmount(st.usdt, SELL_FROM);
   const rate = readAmount(st.rate, toCur);
-  const got = sellReceived(usdt, rate, toCur);
+  const got = readAmount(st.received, toCur);
   const balances = accountBalances(store.all('accounts'), store.all('txs'));
   // Số đang có trong ví (khi sửa thì cộng lại phần của chính lệnh này).
   const inWallet = wallet ? (balances.get(wallet.id) || 0) + (t && t.accountId === wallet.id ? Number(t.amount) || 0 : 0) : 0;
   const who = to && to.holderId ? holderName(to) : '';
   const unit = toCur === 'VND' ? '₫' : toCur === 'RUB' ? '₽' : toCur;
 
+  /** Tỉ giá hoặc số tiền nhận đổi → điền lại số USDT = tiền nhận ÷ tỉ giá (ô USDT vẫn sửa tay được sau đó). */
+  const withUsdt = (s, cur) => {
+    const u = sellUsdt(readAmount(s.received, cur), readAmount(s.rate, cur));
+    return Number.isNaN(u) ? s : { ...s, usdt: String(u).replace('.', ',') };
+  };
+  const onRate = (v) => setSt((s) => withUsdt({ ...s, rate: v }, toCur));
+  const onReceived = (v) => setSt((s) => withUsdt({ ...s, received: v }, toCur));
+
   function setTo(id) {
     const a = accById(id);
     // Đổi sang tiền tệ khác (₽ ↔ ₫) thì tỉ giá cũ không còn đúng: điền tỉ giá lần trước của tiền tệ đó.
     setSt((s) => {
       const before = (accById(s.toId) || {}).currency;
-      return a && before && a.currency !== before ? { ...s, toId: id, rate: lsGet(rateKey(a.currency)) || '' } : { ...s, toId: id };
+      if (!(a && before && a.currency !== before)) return { ...s, toId: id };
+      return withUsdt({ ...s, toId: id, rate: lsGet(rateKey(a.currency)) || '' }, a.currency);
     });
   }
 
   async function onSave() {
-    const problem = sellProblem({ wallet, usdt, rate, to });
+    const problem = sellProblem({ wallet, usdt, rate, received: got, to });
     if (problem) return toast(problem, 'error');
-    const doc = buildSellDoc({ id: t && t.id, ts: t && t.ts, date: st.date || todayStr(), wallet, usdt, rate, to, note: st.note });
+    const doc = buildSellDoc({ id: t && t.id, ts: t && t.ts, date: st.date || todayStr(), wallet, usdt, rate, received: got, to, note: st.note });
     try {
       await store.put('txs', doc);
       lsSet(LAST_WALLET, wallet.id);
@@ -127,11 +138,11 @@ function SellForm({ tx: t, init = {} }) {
         </FieldRow>
 
         <FieldRow>
-          <Field label="Số USDT bán">
-            <MoneyInput value={st.usdt} onChange={(v) => patch({ usdt: v })} currency={SELL_FROM} />
-          </Field>
           <Field label={`Tỉ giá bán (${unit} / USDT)`}>
-            <MoneyInput value={st.rate} onChange={(v) => patch({ rate: v })} currency={toCur} />
+            <MoneyInput value={st.rate} onChange={onRate} currency={toCur} />
+          </Field>
+          <Field label={`Số ${unit} đã nhận`}>
+            <MoneyInput value={st.received} onChange={onReceived} currency={toCur} />
           </Field>
         </FieldRow>
 
@@ -146,12 +157,16 @@ function SellForm({ tx: t, init = {} }) {
           />
         </Field>
 
+        <Field label="Số USDT cần bán" hint={`Tự tính = số ${unit} đã nhận ÷ tỉ giá. Sửa tay được nếu bạn bắn số USDT khác.`}>
+          <MoneyInput value={st.usdt} onChange={(v) => patch({ usdt: v })} currency={SELL_FROM} />
+        </Field>
+
         <div className="grid gap-1 rounded-2xl bg-muted/60 p-3.5" data-testid="sell-summary">
-          <span className="text-xs font-semibold text-muted-foreground">Nhận được</span>
-          <strong className="tnum text-xl">{Number.isNaN(got) ? '—' : fmtMoney(got, toCur)}</strong>
-          {wallet && to && !Number.isNaN(got) ? (
+          <span className="text-xs font-semibold text-muted-foreground">Cần bắn cho người mua</span>
+          <strong className="tnum text-xl">{Number.isNaN(usdt) ? '—' : fmtMoney(usdt, SELL_FROM)}</strong>
+          {wallet && to && !Number.isNaN(got) && !Number.isNaN(usdt) ? (
             <span className="tnum text-[13px] text-muted-foreground">
-              {`${wallet.name} −${fmtMoney(usdt, SELL_FROM)} → ${to.name}${who ? ` (${who})` : ''} +${fmtMoney(got, toCur)}`}
+              {`${wallet.name} −${fmtMoney(usdt, SELL_FROM)} · ${to.name}${who ? ` (${who})` : ''} +${fmtMoney(got, toCur)}`}
             </span>
           ) : null}
         </div>

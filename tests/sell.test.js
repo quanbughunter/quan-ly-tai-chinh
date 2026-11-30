@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sellReceived, sellProblem, buildSellDoc, isSell, SELL_SUB } from '../web/js/sell.js';
+import { sellReceived, sellUsdt, sellProblem, buildSellDoc, isSell, SELL_SUB } from '../web/js/sell.js';
 import { accountBalances, debtBalances, periodStats, overview } from '../web/js/calc.js';
 
 // Bán USDT trên Bybit, tiền rúp vào thẻ mình hoặc thẻ người khác (giữ hộ). Số liệu tự đặt.
@@ -66,4 +66,22 @@ test('bán vào thẻ anh Hiển (giữ hộ): anh Hiển nợ mình thêm đún
 test('bán lấy đồng vào thẻ MB cũng được', () => {
   const txs = [buildSellDoc({ date: '2026-11-30', wallet: by.bybit, usdt: 100, rate: 26_500, to: by.mb })];
   assert.equal(accountBalances(accounts, txs).get('mb'), 2_650_000);
+});
+
+test('nhập tỉ giá + số rúp đã nhận → tự chia ra số USDT cần bán (người mua chuyển rúp trước)', () => {
+  assert.equal(sellUsdt(40_675, 81.35), 500);
+  assert.equal(sellUsdt(10_000, 81.35), 122.93);
+  assert.equal(sellUsdt(2_650_000, 26_500), 100);
+  assert.ok(Number.isNaN(sellUsdt(0, 80)));
+  assert.ok(Number.isNaN(sellUsdt(8_000, '')));
+});
+
+test('lưu theo số rúp thật đã nhận, không tính lại từ USDT đã làm tròn', () => {
+  // 10.000 ₽ ÷ 81,35 = 122,926… → 122,93 USDT; 122,93 × 81,35 = 10.000,36 ₽ nhưng phải giữ đúng 10.000 ₽
+  const d = buildSellDoc({ date: '2026-11-30', wallet: by.bybit, usdt: 122.93, rate: 81.35, received: 10_000, to: by.alpha });
+  assert.equal(d.amount, 122.93);
+  assert.equal(d.toAmount, 10_000);
+  assert.equal(d.rate, 81.35);
+  assert.match(sellProblem({ wallet: by.bybit, usdt: 1, rate: 80, received: 0, to: by.alpha }), /số tiền đã nhận/);
+  assert.equal(sellProblem({ wallet: by.bybit, usdt: 1, rate: 80, received: 80, to: by.alpha }), '');
 });
